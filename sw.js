@@ -1,9 +1,9 @@
-const CACHE_NAME = 'duocall-v84-tv-scroll';
+const CACHE_NAME = 'duocall-v85-landscape-scroll';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=84',
+  './app.js?v=85',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

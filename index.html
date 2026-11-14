@@ -264,6 +264,55 @@
     html.tv-mode .overflow-y-auto:focus {
       outline: none;
     }
+
+    /* ===== Short landscape screens: allow page scrolling ===== */
+    /* Phones in landscape have very little height. The app-like lock clips the
+       centred call screen, so switch to normal document scrolling (same rules
+       as tv-mode) whenever the viewport is short and wide. */
+    html.landscape-mode {
+      height: auto !important;
+      min-height: 100% !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      overscroll-behavior: auto !important;
+    }
+
+    html.landscape-mode body {
+      position: relative !important;
+      inset: auto !important;
+      height: auto !important;
+      min-height: 100vh !important;
+      min-height: 100dvh !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      justify-content: flex-start !important;
+      padding-bottom: max(1rem, env(safe-area-inset-bottom)) !important;
+    }
+
+    html.landscape-mode main {
+      flex: 1 0 auto !important;
+      overflow: visible !important;
+      justify-content: flex-start !important;
+      padding-bottom: 1rem;
+    }
+
+    html.landscape-mode main > div {
+      flex: 0 0 auto;
+    }
+
+    /* A running video call stays locked to the viewport, it must not scroll. */
+    html.landscape-mode body.video-call-active {
+      position: fixed !important;
+      inset: 0 !important;
+      height: 100dvh !important;
+      overflow: hidden !important;
+    }
+
+    html.landscape-mode body.video-call-active main {
+      flex: 1 1 auto !important;
+      overflow: hidden !important;
+      justify-content: center !important;
+    }
   </style>
   <script>
     (function () {
@@ -284,6 +333,19 @@
         };
         apply();
         window.addEventListener("resize", apply, { passive: true });
+
+        // Short landscape viewports scroll like a normal page (see .landscape-mode).
+        var landscape = window.matchMedia("(orientation: landscape) and (max-height: 600px)");
+        var applyLandscape = function () {
+          document.documentElement.classList.toggle("landscape-mode", landscape.matches);
+        };
+        applyLandscape();
+        if (landscape.addEventListener) {
+          landscape.addEventListener("change", applyLandscape);
+        } else if (landscape.addListener) {
+          landscape.addListener(applyLandscape);
+        }
+        window.addEventListener("orientationchange", applyLandscape, { passive: true });
       } catch (e) {}
     })();
   </script>
@@ -1099,6 +1161,6 @@
   </script>
 
   <!-- SCRIPT LOGIC -->
-  <script src="app.js?v=84" defer></script>
+  <script src="app.js?v=85" defer></script>
 </body>
 </html>
