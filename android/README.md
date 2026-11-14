@@ -1,0 +1,116 @@
+# DuoCall APK (WebView shell + call/music foreground services)
+
+Purpose: keep the microphone, WebRTC audio and YouTube/radio playback alive when the
+Android screen is off. The app is a thin WebView wrapper around
+https://private-duocall.vercel.app, plus:
+
+- `CallService` — foreground service of type `microphone` while a call runs.
+- `MusicService` — foreground service of type `mediaPlayback` while YouTube/radio
+  plays, with a partial wake lock so the WebView is not frozen with the screen off.
+
+The web app talks to the native side through `window.DuoCallNative`:
+
+- `setCallActive(bool)` – true from `setupCallEvents()` (outgoing, incoming and reconnect),
+  false from `endCall()` and `declineIncomingCall()`. true starts the microphone
+  foreground service + wake lock; false stops it.
+- `showIncomingCall(name, hasVideo)` – called when an incoming call starts ringing.
+  Shows a high-importance notification with **Accept** and **Decline** actions.
+- `stopIncomingCall()` – called when the incoming notification is no longer relevant
+  (accepted, declined, missed, caller cancelled).
+- `setMusicActive(bool)` – true when YouTube/radio starts, false on pause/stop/end.
+  Starts/stops `MusicService` (mediaPlayback + partial wake lock). On Android 12+
+  this is called from a user play action while the app is visible.
+
+Native actions call back into the page:
+
+- **Accept** → opens MainActivity (over the lock screen) with `native_action=accept`,
+  which runs `window.DuoCallNativeAccept()` (answers the call).
+- **Decline** → `CallActionReceiver` runs `window.DuoCallNativeDecline()`.
+- **End call** (active-call notification) → `CallActionReceiver` runs
+  `window.DuoCallNativeEnd()` and stops the service.
+- **Pause music** (music notification) → opens MainActivity with
+  `native_action=music_pause`, which runs `window.DuoCallMusicAction('pause')`.
+
+In a normal browser `window.DuoCallNative` is undefined, so all of this is a no-op.
+
+## Files
+
+- `AndroidManifest.xml` – package `com.duocall.app`, targetSdk 34, FGS types
+  `microphone` and `mediaPlayback`.
+- `java/com/duocall/app/MainActivity.java` – WebView, WebRTC permission grant, runtime
+  permissions, battery-optimisation exemption prompt, back handling.
+- `java/com/duocall/app/CallService.java` – foreground service (mic type), notification,
+  partial wake lock (6h safety timeout), End-call action.
+- `java/com/duocall/app/MusicService.java` – foreground service (mediaPlayback type),
+  notification with Pause, partial wake lock (12h safety timeout).
+- `java/com/duocall/app/Notifications.java` – channels + incoming-call notification
+  with Accept/Decline actions.
+- `java/com/duocall/app/CallActionReceiver.java` – notification action handling
+  (Decline / End → JS bridge).
+- `res/mipmap-xxxhdpi/ic_launcher.png` – app icon.
+- `build.sh` – builds and signs `DuoCall.apk` without Gradle.
+- `duocall.keystore` – **not in this repo.** Signing key, kept private in the encrypted
+  backup. Future updates must be signed with the same key to install over the old
+  version, so restore it before building a release. Password comes from
+  `DUOCALL_KS_PASS`.
+
+## Toolchain
+
+`build.sh` auto-detects the toolchain, so it works on this machine and on a
+fresh one:
+
+- **JDK 17** — uses `JAVA_HOME`, then `javac` on `PATH`, then `/opt/jdk17`.
+- **Android SDK** — uses `ANDROID_HOME` / `ANDROID_SDK_ROOT`, then common
+  install paths, then `/opt/apk-tools/extract/usr/lib/android-sdk`.
+- **Build-tools** — highest installed version containing `aapt2`, `zipalign`
+  and `apksigner`.
+- **android.jar** — `platforms/android-34` (or the highest installed platform),
+  then `/opt/apk-tools/platform34/android-34-ext12/android.jar`.
+- **d8** — build-tools `d8`, then `/opt/apk-tools/r8.jar`, then `d8` on `PATH`.
+- **apksigner** — `/opt` jar fallback, then build-tools `apksigner`.
+
+Requirements: JDK 17, Android SDK build-tools + platform 34, and `zip`.
+
+## Build
+
+```bash
+cd duocall-apk
+bash build.sh
+# -> duocall-apk/DuoCall.apk (signed, v2+v3)
+```
+
+On a new machine:
+
+```bash
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/Android/Sdk
+bash build.sh
+```
+
+The build script requires the keystore password in `DUOCALL_KS_PASS`; it is not
+stored in this repo. Keep the existing `duocall.keystore` — a new
+key produces an APK that cannot install over the old one.
+
+When the APK changes, also copy it to the deployed site so it can be downloaded
+from any device:
+
+```bash
+cp duocall-apk/DuoCall.apk private-duocall-code/DuoCall.apk
+cd private-duocall-code && vercel deploy --prod --yes --scope mr-farid
+```
+
+Download URL: https://private-duocall.vercel.app/DuoCall.apk
+
+## Install (phone)
+
+1. Open Downloads, tap `DuoCall.apk`.
+2. Allow "install unknown apps" for the browser/file manager when asked.
+3. Open DuoCall, grant Camera + Mic + Notifications.
+4. Allow the battery-optimisation exemption prompt.
+5. Start a call: a "DuoCall call active" notification appears.
+6. Screen off for 2-3 minutes, then check the other side still hears you.
+7. Play YouTube/radio, turn the screen off: a "DuoCall music" notification appears
+   and audio should keep playing. Use its **Pause** action to stop.
+
+For future versions bump `android:versionCode` / `android:versionName` in
+`AndroidManifest.xml` and rebuild with the same keystore.

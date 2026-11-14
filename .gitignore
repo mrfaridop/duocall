@@ -9,7 +9,17 @@ Thumbs.db
 *.log
 .env
 .env.*
+.vercel/
 node_modules/
 
 # build artifacts
+build/
 dist/
+
+# Android: signing key and binaries must never be committed
+*.keystore
+*.jks
+*.apk
+*.aab
+*.idsig
+android/build/

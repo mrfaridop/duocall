@@ -228,7 +228,65 @@
     body.video-call-active #bitratePanel {
       display: none !important;
     }
+
+    /* ===== TV / large-screen scroll fallback ===== */
+    /* Phones stay app-like; TVs and wide browsers get normal page scrolling. */
+    html.tv-mode {
+      height: auto !important;
+      min-height: 100% !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      overscroll-behavior: auto !important;
+    }
+    html.tv-mode body {
+      position: relative !important;
+      inset: auto !important;
+      height: auto !important;
+      min-height: 100vh !important;
+      min-height: 100dvh !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      justify-content: flex-start !important;
+      padding-bottom: max(1.5rem, env(safe-area-inset-bottom)) !important;
+    }
+    html.tv-mode main {
+      flex: 1 0 auto !important;
+      overflow: visible !important;
+      padding-bottom: 1.5rem;
+    }
+    html.tv-mode #incomingCallModal {
+      position: fixed !important;
+      inset: 0 !important;
+    }
+    html.tv-mode .overflow-y-auto {
+      overscroll-behavior: auto;
+    }
+    html.tv-mode .overflow-y-auto:focus {
+      outline: none;
+    }
   </style>
+  <script>
+    (function () {
+      try {
+        var ua = navigator.userAgent || "";
+        var tv = /SmartTV|Tizen|WebOS|Web0S|NetCast|BRAVIA|AFT|Android TV|Google TV|HbbTV|Opera TV|Roku|Xbox|PlayStation|CrKey|\bTV\b/i.test(ua);
+        var noPointer = !!(window.matchMedia && window.matchMedia("(pointer: none)").matches);
+        var apply = function () {
+          var width = Math.max(
+            window.innerWidth || 0,
+            document.documentElement.clientWidth || 0
+          );
+          if (tv || noPointer || width >= 900) {
+            document.documentElement.classList.add("tv-mode");
+          } else {
+            document.documentElement.classList.remove("tv-mode");
+          }
+        };
+        apply();
+        window.addEventListener("resize", apply, { passive: true });
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body class="h-[100dvh] w-full flex flex-col justify-between items-center overflow-hidden overscroll-none selection:bg-teal-700 selection:text-white">
 
@@ -244,16 +302,17 @@
           <span id="p2pStatusDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
           <span id="p2pStatusText" class="text-xs text-gray-400">Connecting to P2P net...</span>
         </div>
-        <div class="flex items-center space-x-1.5 mt-0.5">
+        <div id="partnerStatusRow" class="flex items-center space-x-1.5 mt-0.5 cursor-pointer active:opacity-70" title="Tap to retry partner connection">
           <span id="partnerStatusDot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
           <span id="partnerStatusText" class="text-[11px] text-gray-500">user2: checking...</span>
+          <i id="partnerRetryIcon" class="fa-solid fa-rotate-right text-[9px] text-emerald-500/80"></i>
         </div>
       </div>
     </div>
     
     <!-- Profile Switcher Dropdown / Mode -->
     <div class="flex items-center space-x-1">
-      <button id="hdVoiceBtn" class="px-2 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-400 text-[10px] font-bold tracking-wide transition" title="HD Voice: OFF (both sides)">HD</button>
+      <button id="hdVoiceBtn" class="px-2 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-400 text-[10px] font-bold tracking-wide transition" title="HD Voice: OFF (this phone)">HD</button>
       <button id="musicTopBtn" class="relative p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-emerald-400 transition" title="Listen Together">
         <i class="fa-solid fa-music text-sm"></i>
         <span id="musicTopBadge" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse border border-[#111b21]"></span>
@@ -264,6 +323,9 @@
       </button>
       <button id="historyBtn" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-300 transition" title="Call History">
         <i class="fa-solid fa-clock-rotate-left text-sm"></i>
+      </button>
+      <button id="appRefreshBtn" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-300 transition" title="Refresh app (latest version)">
+        <i class="fa-solid fa-rotate-right text-sm"></i>
       </button>
       <button id="shareLinkBtn" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-emerald-400 transition" title="Copy Friend Invite Link">
         <i class="fa-solid fa-share-nodes text-sm"></i>
@@ -318,9 +380,10 @@
       <h2 id="partnerName" class="text-2xl font-bold text-white tracking-wide mt-2">Friend</h2>
       <p id="callStateLabel" class="text-sm font-medium text-emerald-400 mt-1">Ready to call</p>
       <div id="callTimer" class="text-xs font-mono tracking-widest text-gray-400 mt-1 hidden">00:00</div>
-      <div id="callQuality" class="hidden items-center justify-center gap-1.5 mt-2 text-[11px] font-medium text-gray-400" aria-live="polite">
+      <div id="callQuality" class="hidden items-center justify-center gap-1.5 mt-2 text-[11px] font-medium text-gray-400 cursor-pointer" aria-live="polite" title="Tap for detailed network stats">
         <span id="qualityDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
         <span id="qualityText">Network: checking...</span>
+        <i class="fa-solid fa-chevron-right text-[8px] opacity-50"></i>
       </div>
 
       <!-- LIVE BITRATE + GRAPH (call only) -->
@@ -335,6 +398,7 @@
           <span id="bitrateVideo" class="text-sky-400">V 0 kbps</span>
           <span id="bitrateData" class="text-gray-400">0.00 MB</span>
         </div>
+        <div id="netStatsLine" class="text-[10px] font-mono text-gray-400 mt-1">RTT — • Loss — • Jitter —</div>
       </div>
 
       <!-- Visual Audio Frequency Spectrum (Live voice bars) -->
@@ -476,7 +540,7 @@
       <div class="mt-4 space-y-4">
         <!-- Identity Toggle: Me vs Friend -->
         <div>
-          <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Your Identity on this device</label>
+          <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Preferred Identity on this device</label>
           <div class="grid grid-cols-2 gap-2 mt-1.5 p-1 bg-[#111b21] rounded-2xl border border-zinc-800">
             <button id="roleMeBtn" class="py-2.5 rounded-xl text-xs font-bold transition bg-emerald-600 text-white">
               <i class="fa-solid fa-user mr-1.5"></i> I am "User 1" (Me)
@@ -485,6 +549,10 @@
               <i class="fa-solid fa-user-group mr-1.5"></i> I am "User 2" (Friend)
             </button>
           </div>
+          <label class="flex items-start gap-2 mt-2 cursor-pointer select-none">
+            <input id="autoRoleToggle" type="checkbox" checked class="mt-0.5 w-4 h-4 shrink-0 accent-emerald-500">
+            <span class="text-[11px] text-gray-400 leading-snug">Auto role adjust <span class="text-emerald-400">(recommended)</span> — agar dono phone par same role ho to ye phone khud doosra role le lega</span>
+          </label>
         </div>
 
         <!-- Shared Secret Room Key -->
@@ -494,12 +562,32 @@
           <p class="text-[11px] text-gray-400 mt-1">Dono phone par same room key honi chahiye. Room key ko password ki tarah sirf apne friend ke saath share karein.</p>
         </div>
 
+        <!-- Call Audio Route (Bluetooth mic/speaker) -->
+        <div>
+          <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Call Audio Route</label>
+          <select id="audioRouteSelect" class="w-full mt-1.5 px-3 py-2.5 bg-[#111b21] border border-zinc-700 rounded-xl text-sm focus:outline-none focus:border-emerald-500 text-emerald-400">
+            <option value="auto">Auto — Bluetooth connected ho to use karo</option>
+            <option value="bt">Bluetooth headset (mic + speaker)</option>
+            <option value="phone">Phone / Earpiece</option>
+            <option value="speaker">Speaker</option>
+          </select>
+          <p id="callAudioStatus" class="text-[11px] text-gray-400 mt-1">Route: —</p>
+          <button id="retryBtBtn" class="w-full mt-1.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-bluetooth-b mr-1"></i> Retry Bluetooth (call ke dauran)
+          </button>
+          <p class="text-[11px] text-gray-500 mt-1">Bluetooth mic ke liye headset ka "Phone audio" profile ON hona chahiye. Native routing sirf APK me kaam karta hai.</p>
+        </div>
+
         <!-- Device features -->
         <div class="pt-2 space-y-2">
           <button id="enableNotificationsBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
             <i class="fa-solid fa-bell mr-1"></i> Enable Call Notifications
           </button>
           <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
+          <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.3)
+          </a>
+          <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
           <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
             <i class="fa-solid fa-download mr-1"></i> Install DuoCall App
           </button>
@@ -508,6 +596,9 @@
           </button>
           <button id="openCameraTestBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
             <i class="fa-solid fa-camera mr-1"></i> Test Camera &amp; Quality
+          </button>
+          <button id="openDebugBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-bug mr-1"></i> Debug &amp; Network Stats
           </button>
           <p class="text-[11px] text-gray-400 text-center">Call se pehle camera source, quality aur torch check karo.</p>
           <p class="text-[11px] text-gray-400 text-center">Call ke time screen auto-off nahi hogi — screen off se mic band hone ka issue kam hota hai.</p>
@@ -704,17 +795,69 @@
         <div id="emojiGrid" class="grid grid-cols-8 gap-1 max-h-44 overflow-y-auto"></div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div id="voiceRecordBar" class="hidden items-center gap-2 mb-2 px-3 py-2 rounded-2xl bg-[#202c33] border border-red-500/40">
+        <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+        <span id="voiceRecordTime" class="text-xs text-white font-mono">0:00</span>
+        <span class="text-[10px] text-gray-400 flex-1">Recording… (max 2 min)</span>
+        <button id="voiceCancelBtn" class="w-8 h-8 shrink-0 rounded-full bg-zinc-700 text-gray-200 active:scale-90 flex items-center justify-center" title="Cancel">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+        <button id="voiceSendBtn" class="w-8 h-8 shrink-0 rounded-full bg-emerald-600 text-white active:scale-90 flex items-center justify-center" title="Send voice note">
+          <i class="fa-solid fa-paper-plane text-xs"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5">
         <!-- Snapchat-style emoji button, bottom-left for both users -->
-        <button id="btnEmoji" class="w-10 h-10 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 text-xl leading-none flex items-center justify-center transition" title="Emoji">
+        <button id="btnEmoji" class="w-9 h-9 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 text-lg leading-none flex items-center justify-center transition" title="Emoji">
           😊
         </button>
         <input id="chatInput" type="text" maxlength="1000" autocomplete="off" enterkeyhint="send"
-          class="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500"
+          class="flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500"
           placeholder="Message">
-        <button id="btnSendChat" class="w-10 h-10 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white shadow-lg shadow-emerald-900/40 transition" title="Send">
-          <i class="fa-solid fa-paper-plane text-sm"></i>
+        <button id="btnPhoto" class="w-9 h-9 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-emerald-400 transition" title="Photo bhejo">
+          <i class="fa-solid fa-image text-sm"></i>
         </button>
+        <button id="btnVoice" class="w-9 h-9 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-emerald-400 transition" title="Voice note">
+          <i id="btnVoiceIcon" class="fa-solid fa-microphone text-sm"></i>
+        </button>
+        <button id="btnSendChat" class="w-9 h-9 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white shadow-lg shadow-emerald-900/40 transition" title="Send">
+          <i class="fa-solid fa-paper-plane text-xs"></i>
+        </button>
+      </div>
+      <input id="photoInput" type="file" accept="image/*" multiple class="hidden" style="display:none">
+    </div>
+  </div>
+
+  <!-- PHOTO VIEWER -->
+  <div id="photoViewer" class="fixed inset-0 z-[70] bg-black/95 hidden items-center justify-center" style="display:none">
+    <button id="photoViewerClose" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 text-white flex items-center justify-center active:scale-90" title="Close">
+      <i class="fa-solid fa-xmark text-lg"></i>
+    </button>
+    <img id="photoViewerImg" class="max-w-full max-h-full object-contain" alt="Photo">
+    <a id="photoViewerDownload" class="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-full bg-emerald-600 text-white text-xs font-semibold shadow-xl" download="duocall-photo.jpg">
+      <i class="fa-solid fa-download mr-1"></i> Download
+    </a>
+  </div>
+
+  <!-- DEBUG / NETWORK STATS -->
+  <div id="debugModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[65] flex items-center justify-center p-3 hidden">
+    <div class="w-full max-w-md max-h-[90vh] flex flex-col bg-[#111b21] border border-zinc-700 rounded-3xl text-white shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-zinc-700">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-bug text-emerald-400"></i>
+          <h3 class="font-bold text-base">Debug &amp; Network Stats</h3>
+        </div>
+        <button id="closeDebugBtn" class="text-gray-400 hover:text-white p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div id="debugBody" class="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2 text-[11px]"></div>
+      <div class="px-4 py-3 border-t border-zinc-700 flex gap-2">
+        <button id="debugRefreshBtn" class="flex-1 py-2 rounded-xl bg-zinc-800 active:scale-95 text-[11px] font-semibold text-emerald-400">⟳ Refresh</button>
+        <button id="debugCopyBtn" class="flex-1 py-2 rounded-xl bg-zinc-800 active:scale-95 text-[11px] font-semibold text-gray-200">Copy</button>
+        <button id="debugDownloadBtn" class="flex-1 py-2 rounded-xl bg-emerald-600 active:scale-95 text-[11px] font-semibold text-white">Download</button>
+        <button id="debugResetBtn" class="flex-1 py-2 rounded-xl bg-red-600/80 active:scale-95 text-[11px] font-semibold text-white" title="Force reconnect (clean re-register)">Reset</button>
       </div>
     </div>
   </div>
@@ -755,10 +898,17 @@
         <!-- Player -->
         <div class="relative w-full aspect-video rounded-2xl overflow-hidden bg-black border border-zinc-800">
           <div id="musicPlayerFrame" class="w-full h-full"></div>
+          <div id="musicDirectFrame" class="hidden absolute inset-0 bg-black">
+            <video id="musicDirectVideo" playsinline preload="metadata" class="w-full h-full object-contain bg-black"></video>
+            <div id="musicDirectArt" class="hidden absolute inset-0 flex-col items-center justify-center gap-3 bg-gradient-to-br from-emerald-950 via-black to-black">
+              <i id="musicDirectIcon" class="fa-solid fa-music text-5xl text-emerald-400"></i>
+              <p id="musicDirectLabel" class="text-[11px] text-gray-500">Direct audio</p>
+            </div>
+          </div>
           <div id="musicPlayerPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center px-6 gap-2 bg-[#0b141a]">
-            <i class="fa-brands fa-youtube text-4xl text-red-500"></i>
-            <p class="text-sm text-gray-300 font-medium">YouTube link paste karo</p>
-            <p class="text-[11px] text-gray-500">Queue me add karte hi yahin player chalega</p>
+            <i class="fa-solid fa-circle-play text-4xl text-emerald-400"></i>
+            <p class="text-sm text-gray-300 font-medium">YouTube ya direct video link paste karo</p>
+            <p class="text-[11px] text-gray-500">MP4, WebM, HLS, MP3 — queue me add karte hi yahin chalega</p>
           </div>
           <div id="musicTapOverlay" class="absolute inset-0 hidden flex-col items-center justify-center text-center px-6 gap-2 bg-black/80 backdrop-blur-sm">
             <button id="musicTapBtn" class="px-5 py-2.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-95 text-white text-sm font-semibold shadow-lg shadow-emerald-900/40 transition">
@@ -777,7 +927,7 @@
         <!-- Now playing -->
         <div class="mt-3">
           <h3 id="musicNowTitle" class="text-sm font-semibold text-white truncate">Koi song nahi</h3>
-          <p id="musicNowMeta" class="text-[11px] text-gray-500">YouTube link paste karo</p>
+          <p id="musicNowMeta" class="text-[11px] text-gray-500">YouTube ya direct video/audio link paste karo</p>
         </div>
 
         <!-- Lyrics -->
@@ -827,6 +977,57 @@
           <input id="musicVolume" type="range" min="0" max="100" step="1" value="100" class="flex-1" title="Volume (dono phones par same)">
         </div>
 
+        <!-- Radio (screen-off friendly direct streams) -->
+        <div class="mt-4 rounded-2xl bg-[#111b21] border border-zinc-800 overflow-hidden">
+          <div class="flex items-center justify-between px-4 py-2.5 border-b border-zinc-800">
+            <h4 class="text-xs font-semibold text-gray-300">
+              <i class="fa-solid fa-tower-broadcast mr-1 text-emerald-400"></i> Radio
+              <span class="text-gray-500 font-normal">— screen off par bhi chalta hai</span>
+            </h4>
+            <div class="flex items-center gap-2">
+              <button id="radioSyncBtn" class="text-[10px] font-semibold text-emerald-400 px-2 py-0.5 rounded-full border border-emerald-500/40 active:bg-emerald-500/10 transition" title="Friend ke saath radio sync karo">⟳ Sync</button>
+              <span id="radioLiveBadge" class="hidden text-[10px] font-bold text-red-400">● LIVE</span>
+            </div>
+          </div>
+          <div class="p-3">
+            <div class="flex items-center gap-2">
+              <input id="radioSearchInput" type="text" autocomplete="off" enterkeyhint="search" placeholder="Station dhundo (Bollywood, Hindi, Punjabi...)"
+                class="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500">
+              <button id="radioSearchBtn" class="shrink-0 w-10 h-10 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-white border border-zinc-700 shadow-md transition" title="Search">
+                <i class="fa-solid fa-magnifying-glass text-sm"></i>
+              </button>
+            </div>
+            <div id="radioChipRow" class="flex gap-1.5 mt-2 overflow-x-auto pb-1" style="scrollbar-width:none">              <button data-radio-q="Bollywood" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Bollywood</button>
+              <button data-radio-q="Hindi" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Hindi</button>
+              <button data-radio-q="Punjabi" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Punjabi</button>
+              <button data-radio-q="English hits" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">English</button>
+              <button data-radio-q="Tamil" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Tamil</button>
+              <button data-radio-q="EDM" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">EDM</button>
+              <button data-radio-q="Lofi" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Lofi</button>
+              <button data-radio-q="Bhakti" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Bhakti</button>
+            </div>
+            <p id="radioSyncState" class="text-[10px] text-emerald-500/80 mt-1.5"></p>
+            <div id="radioResults" class="hidden mt-2 rounded-xl bg-[#0b141a] border border-zinc-800 divide-y divide-zinc-800/70 max-h-60 overflow-y-auto" style="display:none"></div>
+            <div id="radioNow" class="hidden mt-3 items-center gap-2" style="display:none">
+              <button id="radioPlayBtn" class="w-10 h-10 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white transition" title="Play/Pause">
+                <i id="radioPlayIcon" class="fa-solid fa-play text-sm"></i>
+              </button>
+              <div class="min-w-0 flex-1">
+                <p id="radioNowTitle" class="text-xs font-semibold text-white truncate">—</p>
+                <p id="radioNowMeta" class="text-[10px] text-gray-500 truncate">LIVE radio</p>
+              </div>
+              <input id="radioVolume" type="range" min="0" max="100" step="1" value="70" class="w-16" title="Radio volume">
+              <button id="radioStopBtn" class="w-8 h-8 shrink-0 rounded-full hover:bg-zinc-800 active:scale-90 flex items-center justify-center text-gray-400 transition" title="Stop">
+                <i class="fa-solid fa-stop text-xs"></i>
+              </button>
+            </div>
+            <p class="text-[10px] text-gray-500 mt-2 flex items-start gap-1.5">
+              <i class="fa-solid fa-circle-info mt-0.5 text-emerald-500/70"></i>
+              <span>Radio aur direct audio/MP3 screen band hone par bhi chal sakte hain. YouTube songs screen-off par YouTube khud pause karta hai — unke liye screen on rakho. Direct video screen-off par audio continue kar sakta hai.</span>
+            </p>
+          </div>
+        </div>
+
         <!-- Shared queue -->
         <div class="mt-4 rounded-2xl bg-[#111b21] border border-zinc-800 overflow-hidden">
           <div class="flex items-center justify-between px-4 py-2.5 border-b border-zinc-800">
@@ -870,7 +1071,7 @@
         <!-- Add link -->
         <div class="mt-3 pb-4">
           <div class="flex items-center gap-2">
-            <input id="musicLinkInput" type="text" autocomplete="off" enterkeyhint="done" placeholder="YouTube link paste karo..."
+            <input id="musicLinkInput" type="text" autocomplete="off" enterkeyhint="done" placeholder="YouTube ya direct video/audio link paste karo..."
               class="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500">
             <button id="musicAddBtn" class="w-10 h-10 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white shadow-lg shadow-emerald-900/40 transition" title="Add to queue">
               <i class="fa-solid fa-plus text-sm"></i>
@@ -885,7 +1086,19 @@
     </div>
   </div>
 
+  <!-- TV / remote: make inner scroll panels focusable so D-pad arrows scroll them -->
+  <script>
+    (function () {
+      try {
+        if (!document.documentElement.classList.contains("tv-mode")) return;
+        document.querySelectorAll(".overflow-y-auto").forEach(function (el) {
+          if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+        });
+      } catch (e) {}
+    })();
+  </script>
+
   <!-- SCRIPT LOGIC -->
-  <script src="app.js" defer></script>
+  <script src="app.js?v=84" defer></script>
 </body>
 </html>

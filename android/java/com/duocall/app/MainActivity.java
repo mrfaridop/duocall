@@ -1,0 +1,953 @@
+package com.duocall.app;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+
+public class MainActivity extends Activity {
+
+    private static final String APP_URL = "https://private-duocall.vercel.app";
+    private static final int REQ_PERMS = 1001;
+    private static final int REQ_FILE_CHOOSER = 2001;
+
+    public static final String EXTRA_NATIVE_ACTION = "native_action";
+    public static final String ACTION_ACCEPT = "accept";
+    public static final String ACTION_MUSIC_PAUSE = "music_pause";
+
+    private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
+    private long lastBackPress = 0;
+    private static WebView sWebView;
+    private boolean pageLoaded = false;
+    private String pendingJs = null;
+
+    private AudioManager audioManager;
+    private BluetoothAdapter bluetoothAdapter;
+    private Handler audioHandler;
+
+    private boolean callAudioActive = false;
+    private boolean speakerRequested = false;
+    private boolean fallbackSpeaker = false;
+    private boolean legacyScoOn = false;
+    private boolean scoConnected = false;
+    private boolean btFallbackNotified = false;
+    private boolean scoReceiverRegistered = false;
+    private String preferredRoute = "auto";
+    private long callAudioStartedAt = 0;
+    private int btRouteAttempts = 0;
+    private String lastNotifiedRoute = "";
+    private Runnable audioGuard = null;
+
+    private final BroadcastReceiver scoReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            int state = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1);
+            if (!callAudioActive) {
+                return;
+            }
+            if (state == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+                legacyScoOn = true;
+                scoConnected = true;
+                if (wantsBluetooth() && !speakerRequested) {
+                    fallbackSpeaker = false;
+                    applyAudioRoute();
+                    notifyWebAudio("bt-connected");
+                }
+            } else if (state == AudioManager.SCO_AUDIO_STATE_DISCONNECTED) {
+                legacyScoOn = false;
+                scoConnected = false;
+                if (wantsBluetooth() && !btFallbackNotified
+                        && System.currentTimeMillis() - callAudioStartedAt < 15000L) {
+                    btRouteAttempts++;
+                    audioHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (callAudioActive && wantsBluetooth() && !isBtRouteActive()) {
+                                applyAudioRoute();
+                            }
+                        }
+                    }, 800);
+                }
+            }
+        }
+    };
+
+    public static void evalJs(final String js) {
+        final WebView w = sWebView;
+        if (w == null) {
+            return;
+        }
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    w.evaluateJavascript(js, null);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
+        audioHandler = new Handler(Looper.getMainLooper());
+
+        webView = new WebView(this);
+        WebSettings s = webView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(true);
+        s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String host = uri.getHost() == null ? "" : uri.getHost();
+                if (host.endsWith("private-duocall.vercel.app")) {
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (Exception ignored) {
+                }
+                return true;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                pageLoaded = false;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageLoaded = true;
+                if (pendingJs != null) {
+                    String js = pendingJs;
+                    pendingJs = null;
+                    evalJs(js);
+                }
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            request.grant(request.getResources());
+                            scheduleRouteReapply();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view,
+                                             ValueCallback<Uri[]> callback,
+                                             WebChromeClient.FileChooserParams params) {
+                if (filePathCallback != null) {
+                    try {
+                        filePathCallback.onReceiveValue(null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                filePathCallback = callback;
+                try {
+                    Intent intent = params.createIntent();
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    Toast.makeText(MainActivity.this, "File picker nahi khul paya", Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+            }
+        });
+
+        webView.addJavascriptInterface(new NativeBridge(), "DuoCallNative");
+        setContentView(webView);
+
+        sWebView = webView;
+        Notifications.ensureChannels(this);
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } else {
+            try {
+                getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        requestRuntimePermissions();
+        maybeAskBatteryExemption();
+
+        if (savedInstanceState == null) {
+            webView.loadUrl(APP_URL);
+        } else {
+            webView.restoreState(savedInstanceState);
+        }
+        handleNativeAction(getIntent());
+    }
+
+    private void handleNativeAction(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        final String action = intent.getStringExtra(EXTRA_NATIVE_ACTION);
+        if (action == null) {
+            return;
+        }
+        intent.removeExtra(EXTRA_NATIVE_ACTION);
+        if (ACTION_ACCEPT.equals(action)) {
+            Notifications.cancelIncoming(this);
+            runJsWhenReady("window.DuoCallNativeAccept && window.DuoCallNativeAccept()");
+        } else if (ACTION_MUSIC_PAUSE.equals(action)) {
+            runJsWhenReady("window.DuoCallMusicAction && window.DuoCallMusicAction('pause')");
+        }
+    }
+
+    private void runJsWhenReady(String js) {
+        if (pageLoaded) {
+            evalJs(js);
+        } else {
+            pendingJs = js;
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleNativeAction(intent);
+    }
+
+    private void requestRuntimePermissions() {
+        if (Build.VERSION.SDK_INT >= 23) {
+            ArrayList<String> need = new ArrayList<String>();
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.CAMERA);
+            }
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.RECORD_AUDIO);
+            }
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (Build.VERSION.SDK_INT >= 31
+                    && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.BLUETOOTH_CONNECT);
+            }
+            if (!need.isEmpty()) {
+                requestPermissions(need.toArray(new String[0]), REQ_PERMS);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_PERMS) {
+            for (int i = 0; i < permissions.length; i++) {
+                boolean granted = grantResults[i] == PackageManager.PERMISSION_GRANTED;
+                if (!granted
+                        && (Manifest.permission.CAMERA.equals(permissions[i])
+                        || Manifest.permission.RECORD_AUDIO.equals(permissions[i]))) {
+                    Toast.makeText(this, "Camera/Mic permission ke bina call nahi chalegi", Toast.LENGTH_LONG).show();
+                }
+                if (!granted && Build.VERSION.SDK_INT >= 31
+                        && Manifest.permission.BLUETOOTH_CONNECT.equals(permissions[i])) {
+                    Toast.makeText(this, "Bluetooth permission ke bina BT mic route nahi hoga", Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+    }
+
+    private void maybeAskBatteryExemption() {
+        if (Build.VERSION.SDK_INT >= 23) {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                try {
+                    Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private boolean hasBluetoothPermission() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                        == PackageManager.PERMISSION_GRANTED;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isBluetoothHfpConnected() {
+        try {
+            if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled() || !hasBluetoothPermission()) {
+                return false;
+            }
+            return bluetoothAdapter.getProfileConnectionState(BluetoothProfile.HEADSET)
+                    == BluetoothProfile.STATE_CONNECTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean wantsBluetooth() {
+        if (speakerRequested || "speaker".equals(preferredRoute) || "phone".equals(preferredRoute)) {
+            return false;
+        }
+        if (!isBluetoothHfpConnected()) {
+            return false;
+        }
+        return "bt".equals(preferredRoute) || "auto".equals(preferredRoute);
+    }
+
+    private boolean isBtRouteActive() {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo d = audioManager.getCommunicationDevice();
+                if (d == null) {
+                    return false;
+                }
+                int type = d.getType();
+                return type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || type == AudioDeviceInfo.TYPE_BLE_HEADSET;
+            }
+            return scoConnected;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean isSpeakerActive() {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                AudioDeviceInfo d = audioManager.getCommunicationDevice();
+                return d != null && d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            }
+            return audioManager.isSpeakerphoneOn();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean useSpeakerNow() {
+        return speakerRequested || fallbackSpeaker || "speaker".equals(preferredRoute);
+    }
+
+    private String currentRouteName() {
+        if (isBtRouteActive()) {
+            return "bt";
+        }
+        if (isSpeakerActive()) {
+            return "speaker";
+        }
+        return "phone";
+    }
+
+    private void startCallAudio() {
+        if (audioManager == null) {
+            return;
+        }
+        if (callAudioActive) {
+            applyAudioRoute();
+            return;
+        }
+        callAudioActive = true;
+        callAudioStartedAt = System.currentTimeMillis();
+        btRouteAttempts = 0;
+        btFallbackNotified = false;
+        fallbackSpeaker = false;
+        legacyScoOn = false;
+        scoConnected = false;
+        lastNotifiedRoute = "";
+        try {
+            audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        } catch (Throwable ignored) {
+        }
+        registerScoReceiver();
+        applyAudioRoute();
+        startAudioGuard();
+        scheduleBtRetries();
+        if ("bt".equals(preferredRoute) && !isBluetoothHfpConnected()) {
+            notifyWebAudio("bt-unavailable");
+        }
+    }
+
+    private void stopCallAudio() {
+        callAudioActive = false;
+        stopAudioGuard();
+        unregisterScoReceiver();
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                audioManager.clearCommunicationDevice();
+            } else {
+                audioManager.setBluetoothScoOn(false);
+                audioManager.stopBluetoothSco();
+                audioManager.setSpeakerphoneOn(false);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            audioManager.setMode(AudioManager.MODE_NORMAL);
+        } catch (Throwable ignored) {
+        }
+        legacyScoOn = false;
+        scoConnected = false;
+        fallbackSpeaker = false;
+        btFallbackNotified = false;
+        speakerRequested = false;
+        preferredRoute = "auto";
+        lastNotifiedRoute = "";
+    }
+
+    private void applyAudioRoute() {
+        if (!callAudioActive || audioManager == null) {
+            return;
+        }
+        try {
+            audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        } catch (Throwable ignored) {
+        }
+        boolean speaker = useSpeakerNow();
+        boolean bt = !speaker && wantsBluetooth();
+        if (Build.VERSION.SDK_INT >= 31) {
+            applyRouteModern(bt, speaker);
+        } else {
+            applyRouteLegacy(bt, speaker);
+        }
+        notifyWebAudio("route");
+    }
+
+    private void applyRouteModern(boolean bt, boolean speaker) {
+        if (!bt && !speaker && "auto".equals(preferredRoute)) {
+            try {
+                audioManager.clearCommunicationDevice();
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        try {
+            AudioDeviceInfo target = null;
+            for (AudioDeviceInfo d : audioManager.getAvailableCommunicationDevices()) {
+                int type = d.getType();
+                if (bt && (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || type == AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+                    target = d;
+                    break;
+                }
+                if (speaker && type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                    target = d;
+                    break;
+                }
+                if (!bt && !speaker && type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                    target = d;
+                }
+            }
+            if (target != null) {
+                audioManager.setCommunicationDevice(target);
+            } else if (bt) {
+                audioManager.clearCommunicationDevice();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void applyRouteLegacy(boolean bt, boolean speaker) {
+        try {
+            if (bt) {
+                audioManager.setSpeakerphoneOn(false);
+                if (!legacyScoOn) {
+                    audioManager.setBluetoothScoOn(true);
+                    audioManager.startBluetoothSco();
+                    legacyScoOn = true;
+                }
+            } else {
+                if (legacyScoOn) {
+                    audioManager.setBluetoothScoOn(false);
+                    audioManager.stopBluetoothSco();
+                    legacyScoOn = false;
+                    scoConnected = false;
+                }
+                audioManager.setSpeakerphoneOn(speaker);
+            }
+        } catch (Throwable t) {
+            try {
+                audioManager.setSpeakerphoneOn(speaker);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void scheduleRouteReapply() {
+        long[] delays = new long[]{300L, 900L, 1800L};
+        for (final long delay : delays) {
+            audioHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (callAudioActive) {
+                        applyAudioRoute();
+                    }
+                }
+            }, delay);
+        }
+    }
+
+    private void scheduleBtRetries() {
+        long[] delays = new long[]{300L, 1000L, 2000L, 3000L};
+        for (final long delay : delays) {
+            audioHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!callAudioActive || !wantsBluetooth() || isBtRouteActive()) {
+                        return;
+                    }
+                    btRouteAttempts++;
+                    applyAudioRoute();
+                }
+            }, delay);
+        }
+        audioHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!callAudioActive || !wantsBluetooth() || isBtRouteActive()) {
+                    return;
+                }
+                if (!btFallbackNotified) {
+                    btFallbackNotified = true;
+                    fallbackSpeaker = true;
+                    applyAudioRoute();
+                    notifyWebAudio("bt-failed");
+                }
+            }
+        }, 3500L);
+        audioHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (callAudioActive && wantsBluetooth() && !isBtRouteActive()) {
+                    applyAudioRoute();
+                }
+            }
+        }, 7000L);
+    }
+
+    private void startAudioGuard() {
+        stopAudioGuard();
+        audioGuard = new Runnable() {
+            @Override
+            public void run() {
+                if (!callAudioActive) {
+                    return;
+                }
+                boolean modeFixed = false;
+                try {
+                    if (audioManager.getMode() != AudioManager.MODE_IN_COMMUNICATION) {
+                        audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                        modeFixed = true;
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (modeFixed && wantsBluetooth() && !isBtRouteActive()) {
+                    applyAudioRoute();
+                }
+                long elapsed = System.currentTimeMillis() - callAudioStartedAt;
+                if (elapsed < 15000L) {
+                    boolean mismatch = false;
+                    if (wantsBluetooth() && !isBtRouteActive()) {
+                        mismatch = true;
+                    }
+                    if (useSpeakerNow() && !isSpeakerActive()) {
+                        mismatch = true;
+                    }
+                    if ("phone".equals(preferredRoute) && (isBtRouteActive() || isSpeakerActive())) {
+                        mismatch = true;
+                    }
+                    if (mismatch) {
+                        applyAudioRoute();
+                    }
+                }
+                audioHandler.postDelayed(this, 1000L);
+            }
+        };
+        audioHandler.postDelayed(audioGuard, 1000L);
+    }
+
+    private void stopAudioGuard() {
+        if (audioGuard != null) {
+            audioHandler.removeCallbacks(audioGuard);
+            audioGuard = null;
+        }
+    }
+
+    private void registerScoReceiver() {
+        if (scoReceiverRegistered) {
+            return;
+        }
+        try {
+            registerReceiver(scoReceiver, new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED));
+            scoReceiverRegistered = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void unregisterScoReceiver() {
+        if (!scoReceiverRegistered) {
+            return;
+        }
+        try {
+            unregisterReceiver(scoReceiver);
+        } catch (Throwable ignored) {
+        }
+        scoReceiverRegistered = false;
+    }
+
+    private void notifyWebAudio(String event) {
+        try {
+            String route = currentRouteName();
+            if ("route".equals(event) && route.equals(lastNotifiedRoute)) {
+                return;
+            }
+            lastNotifiedRoute = route;
+            JSONObject o = new JSONObject();
+            o.put("event", event);
+            o.put("route", route);
+            o.put("preferred", preferredRoute);
+            o.put("btHfp", isBluetoothHfpConnected());
+            o.put("sco", isBtRouteActive());
+            o.put("speaker", isSpeakerActive());
+            evalJs("window.DuoCallAudioEvent && window.DuoCallAudioEvent("
+                    + JSONObject.quote(o.toString()) + ")");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private String audioRouteJson() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("route", currentRouteName());
+            o.put("preferred", preferredRoute);
+            o.put("speaker", isSpeakerActive());
+            o.put("btHfp", isBluetoothHfpConnected());
+            o.put("sco", isBtRouteActive());
+            o.put("mode", audioManager != null ? audioManager.getMode() : -1);
+            o.put("active", callAudioActive);
+            return o.toString();
+        } catch (Throwable t) {
+            return "{}";
+        }
+    }
+
+    public class NativeBridge {
+
+        @JavascriptInterface
+        public void setCallActive(final boolean active) {
+            Handler h = new Handler(Looper.getMainLooper());
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (active) {
+                            startCallAudio();
+                            Notifications.cancelIncoming(MainActivity.this);
+                            // A call takes over audio; stop the media foreground service.
+                            try {
+                                stopService(new Intent(MainActivity.this, MusicService.class));
+                            } catch (Throwable ignored) {
+                            }
+                            Intent svc = new Intent(MainActivity.this, CallService.class);
+                            if (Build.VERSION.SDK_INT >= 26) {
+                                startForegroundService(svc);
+                            } else {
+                                startService(svc);
+                            }
+                        } else {
+                            stopCallAudio();
+                            stopService(new Intent(MainActivity.this, CallService.class));
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setMusicActive(final boolean active) {
+            Handler h = new Handler(Looper.getMainLooper());
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent svc = new Intent(MainActivity.this, MusicService.class);
+                        if (active) {
+                            if (Build.VERSION.SDK_INT >= 26) {
+                                startForegroundService(svc);
+                            } else {
+                                startService(svc);
+                            }
+                        } else {
+                            stopService(svc);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String listAudioDevices() {
+            JSONArray arr = new JSONArray();
+            if (audioManager == null) {
+                return arr.toString();
+            }
+            try {
+                for (AudioDeviceInfo d : audioManager.getDevices(AudioManager.GET_DEVICES_ALL)) {
+                    JSONObject o = new JSONObject();
+                    o.put("id", d.getId());
+                    o.put("type", d.getType());
+                    CharSequence name = d.getProductName();
+                    o.put("name", name != null ? name.toString() : ("type " + d.getType()));
+                    o.put("input", d.isSource());
+                    o.put("output", d.isSink());
+                    arr.put(o);
+                }
+            } catch (Throwable ignored) {
+            }
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String getAudioRoute() {
+            return audioRouteJson();
+        }
+
+        @JavascriptInterface
+        public boolean isBluetoothConnected() {
+            return isBluetoothHfpConnected();
+        }
+
+        @JavascriptInterface
+        public void setAudioRoute(final String route) {
+            audioHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    String r = route == null ? "auto" : route;
+                    if (!"auto".equals(r) && !"bt".equals(r) && !"phone".equals(r) && !"speaker".equals(r)) {
+                        r = "auto";
+                    }
+                    preferredRoute = r;
+                    speakerRequested = "speaker".equals(r);
+                    fallbackSpeaker = false;
+                    if (callAudioActive) {
+                        applyAudioRoute();
+                    } else {
+                        notifyWebAudio("route");
+                    }
+                    if ("bt".equals(r) && !isBluetoothHfpConnected()) {
+                        notifyWebAudio("bt-unavailable");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setSpeaker(final boolean on) {
+            audioHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    speakerRequested = on;
+                    fallbackSpeaker = false;
+                    preferredRoute = on ? "speaker" : "auto";
+                    if (callAudioActive) {
+                        applyAudioRoute();
+                    } else {
+                        notifyWebAudio("route");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void retryBluetooth() {
+            audioHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    fallbackSpeaker = false;
+                    btFallbackNotified = false;
+                    lastNotifiedRoute = "";
+                    if (!callAudioActive) {
+                        preferredRoute = "bt";
+                        notifyWebAudio("bt-retry");
+                        return;
+                    }
+                    if (!isBluetoothHfpConnected()) {
+                        notifyWebAudio("bt-unavailable");
+                        return;
+                    }
+                    preferredRoute = "bt";
+                    applyAudioRoute();
+                    scheduleBtRetries();
+                    notifyWebAudio("bt-retry");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String platform() {
+            return "android-apk";
+        }
+
+        @JavascriptInterface
+        public void showIncomingCall(final String name, final boolean hasVideo) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Notifications.showIncoming(MainActivity.this, name, hasVideo);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopIncomingCall() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Notifications.cancelIncoming(MainActivity.this);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK && webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastBackPress < 2000) {
+            super.onBackPressed();
+        } else {
+            lastBackPress = now;
+            Toast.makeText(this, "Exit ke liye dobara back dabao", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            stopCallAudio();
+        } catch (Throwable ignored) {
+        }
+        try {
+            stopService(new Intent(this, MusicService.class));
+        } catch (Throwable ignored) {
+        }
+        if (sWebView == webView) {
+            sWebView = null;
+        }
+        if (webView != null) {
+            webView.destroy();
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE_CHOOSER) {
+            if (filePathCallback != null) {
+                Uri[] results = null;
+                if (resultCode == RESULT_OK && data != null) {
+                    if (data.getClipData() != null) {
+                        int count = data.getClipData().getItemCount();
+                        results = new Uri[count];
+                        for (int i = 0; i < count; i++) {
+                            results[i] = data.getClipData().getItemAt(i).getUri();
+                        }
+                    } else if (data.getData() != null) {
+                        results = new Uri[]{ data.getData() };
+                    }
+                }
+                try {
+                    filePathCallback.onReceiveValue(results);
+                } catch (Throwable ignored) {
+                }
+                filePathCallback = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+}

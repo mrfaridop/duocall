@@ -1,8 +1,9 @@
-const CACHE_NAME = 'duocall-v53-badge-audio-only';
+const CACHE_NAME = 'duocall-v84-tv-scroll';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
+  './app.js?v=84',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -34,6 +35,9 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
+
+  // API calls must always hit the network — never serve stale cached JSON.
+  if (url.pathname.startsWith('/api/')) return;
 
   // Navigation: always try fresh HTML first, fall back to the cached app shell.
   if (event.request.mode === 'navigate') {
