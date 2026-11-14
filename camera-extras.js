@@ -48,7 +48,7 @@
       if (typeof saved.h264 === "boolean") state.h264 = saved.h264;
       if (saved.mirror === "default" || saved.mirror === "on" || saved.mirror === "off") state.mirror = saved.mirror;
       if (saved.fit === "cover" || saved.fit === "contain") state.fit = saved.fit;
-      if ([0, 30, 15, 5].indexOf(saved.fps) >= 0) state.fps = saved.fps;
+      if ([0, 60, 30, 15, 5].indexOf(saved.fps) >= 0) state.fps = saved.fps;
     }
   } catch (e) {}
   function saveState() {
@@ -305,7 +305,7 @@
       });
       if (p && typeof p.catch === "function") p.catch(function () {});
     } catch (e) {}
-    setBitrate(a.sender, q.br, "maintain-framerate");
+    setBitrate(a.sender, Math.round(q.br * fpsFactor()), "maintain-framerate");
     gov.level = name;
     gov.lastChange = Date.now();
     if (auto) toast("Auto quality: " + name);
@@ -313,9 +313,18 @@
   }
 
   function desiredFps() {
-    if (state.fps) return state.fps;
-    if (dataSaverOn()) return 15;
-    return 0;
+    var base = state.fps || 0;
+    if (dataSaverOn()) return base ? Math.min(base, 15) : 15;
+    return base;
+  }
+
+  // Higher frame rates need a bit more bitrate to stay sharp; low ones less.
+  function fpsFactor() {
+    var f = state.fps || 30;
+    if (f >= 60) return 1.4;
+    if (f <= 5) return 0.5;
+    if (f <= 15) return 0.75;
+    return 1;
   }
 
   function applyFps(force) {
@@ -326,13 +335,35 @@
     if (!force && Date.now() - fpsLastApply < 4000) return;
     var cur = trackSettings(a.track).frameRate || 0;
     if (!force && cur && Math.abs(cur - want) < 3) return;
+    if (!force && want === fpsCappedWant && Date.now() < fpsCappedUntil) return;
     fpsLastApply = Date.now();
+    fpsPending = want;
+    fpsPendingAt = Date.now();
     try {
       var p = a.track.applyConstraints({ frameRate: { ideal: want, max: want } });
       if (p && typeof p.catch === "function") p.catch(function () {});
     } catch (e) {}
   }
   var fpsLastApply = 0;
+  var fpsPending = 0;
+  var fpsPendingAt = 0;
+  var fpsCappedWant = 0;
+  var fpsCappedUntil = 0;
+
+  // Some cameras can only do 30fps at the current resolution. If the request
+  // never lands, stop retrying for a while instead of re-applying every tick.
+  function checkFpsReality() {
+    if (!fpsPending) return;
+    if (Date.now() - fpsPendingAt < 2600) return;
+    var a = active();
+    var cur = a ? trackSettings(a.track).frameRate || 0 : 0;
+    if (cur && cur + 3 < fpsPending) {
+      fpsCappedWant = fpsPending;
+      fpsCappedUntil = Date.now() + 300000;
+      toast("Camera " + fpsPending + "fps support nahi — " + Math.round(cur) + "fps par chal raha hai");
+    }
+    fpsPending = 0;
+  }
 
   /* --------------------------------------------------- adaptive quality */
 
@@ -391,7 +422,7 @@
 
       var i = order.indexOf(gov.level);
       if (i < 0) i = 1;
-      var need = levels[order[i]].br;
+      var need = Math.round(levels[order[i]].br * fpsFactor());
       var bad = m.loss > 5 || (m.rtt && m.rtt > 600) || (m.avail && m.avail < need * 0.7);
       var good = m.loss < 1.5 && (!m.rtt || m.rtt < 250) && (!m.avail || m.avail > need * 1.4);
 
@@ -537,6 +568,7 @@
         btn("quality", "480p", false) +
         "</div></div>",
       '<div class="dcCamRow"><span>FPS</span><div class="dcCamChips" id="dcCamFps">' +
+        btn("fps", "60", false) +
         btn("fps", "30", false) +
         btn("fps", "15", false) +
         btn("fps", "5", false) +
@@ -665,9 +697,14 @@
     } else if (kind === "fps") {
       state.fps = value === "0" ? 0 : Number(value);
       saveState();
+      fpsCappedWant = 0;
+      fpsCappedUntil = 0;
       applyFps(true);
+      var lv2 = appQuality() === "auto" ? gov.level : appQuality();
+      if (a && levels[lv2]) setBitrate(a.sender, Math.round(levels[lv2].br * fpsFactor()), "maintain-framerate");
       syncControls();
       refreshPanel();
+      toast("FPS: " + (state.fps || "auto") + (state.fps === 60 ? " (device support par depend)" : ""));
     } else if (kind === "ds") {
       state.ds = value;
       saveState();
@@ -828,6 +865,7 @@
         gov.level = levelOfHeight(trackSettings(a.track).height) || gov.level;
       }
       if (!document.hidden) {
+        checkFpsReality();
         applyFps(false);
         governor(a);
       }
@@ -883,7 +921,11 @@
       gov: { level: gov.level, loss: gov.loss, rtt: gov.rtt, avail: gov.avail, down: gov.down, up: gov.up },
       appQuality: appQuality(),
       dataSaver: dataSaverOn(),
-      fps: state.fps
+      fps: state.fps,
+      fpsPending: fpsPending,
+      fpsCappedWant: fpsCappedWant,
+      fpsCappedFor: Math.max(0, Math.round((fpsCappedUntil - Date.now()) / 1000)),
+      hidden: document.hidden
     };
   };
 })();
