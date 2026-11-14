@@ -1,9 +1,10 @@
-const CACHE_NAME = 'duocall-v85-landscape-scroll';
+const CACHE_NAME = 'duocall-v86-prebuffer';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=85',
+  './app.js?v=86',
+  './buffer.js?v=1',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
