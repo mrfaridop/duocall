@@ -99,5 +99,7 @@ the service/notification behaviour.
 
 ## Restore / backup
 
-Full backups are private Vercel Blobs created by the `backup.sh` script outside
-this repo; backups exclude `.env.local` — restore it with `vercel env pull`.
+Full backups are private Vercel Blobs created by `tools/backup.sh`; restore steps
+are in `tools/RESTORE.md`. Backups exclude `.env.local` — restore it with
+`vercel env pull`. No tokens are stored in this repo; both scripts read
+`BLOB_READ_WRITE_TOKEN` from the environment.
