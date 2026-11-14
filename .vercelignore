@@ -1,0 +1,7 @@
+# Keep the deployment identical to the web app: source-only dirs stay out of the upload
+android/
+tools/
+.github/
+*.md
+app.pretty.js
+.git/

@@ -23,3 +23,5 @@ dist/
 *.aab
 *.idsig
 android/build/
+# APK is served by the site (/DuoCall.apk) and by the v1.4.3 release
+!DuoCall.apk
