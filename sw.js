@@ -1,9 +1,10 @@
-const CACHE_NAME = 'duocall-v88-no-prebuffer';
+const CACHE_NAME = 'duocall-v89-camera-extras';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=88',
+  './app.js?v=89',
+  './camera-extras.js?v=1',
   './player-ui.js?v=1',
   './manifest.webmanifest',
   './icon-192.png',
