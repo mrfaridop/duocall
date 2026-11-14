@@ -1,0 +1,15 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# logs / local env
+*.log
+.env
+.env.*
+node_modules/
+
+# build artifacts
+dist/
