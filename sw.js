@@ -1,10 +1,9 @@
-const CACHE_NAME = 'duocall-v87-player-ui';
+const CACHE_NAME = 'duocall-v88-no-prebuffer';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=87',
-  './buffer.js?v=1',
+  './app.js?v=88',
   './player-ui.js?v=1',
   './manifest.webmanifest',
   './icon-192.png',
