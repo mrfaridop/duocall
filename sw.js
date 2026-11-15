@@ -1,11 +1,12 @@
-const CACHE_NAME = 'duocall-v90-camera-60fps';
+const CACHE_NAME = 'duocall-v91-pip';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=90',
+  './app.js?v=91',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
+  './pip-mode.js?v=1',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

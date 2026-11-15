@@ -3,6 +3,7 @@ package com.duocall.app;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
@@ -10,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -19,6 +21,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Rational;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -51,6 +54,7 @@ public class MainActivity extends Activity {
     private static WebView sWebView;
     private boolean pageLoaded = false;
     private String pendingJs = null;
+    private boolean musicActive = false;
 
     private AudioManager audioManager;
     private BluetoothAdapter bluetoothAdapter;
@@ -117,6 +121,53 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /** Keep the system PiP parameters in sync with the media state. */
+    private void updatePipParams() {
+        if (Build.VERSION.SDK_INT < 26) {
+            return;
+        }
+        try {
+            PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9));
+            if (Build.VERSION.SDK_INT >= 31) {
+                // Swipe-up / home gesture enters PiP directly, no animation jank.
+                b.setAutoEnterEnabled(musicActive && !callAudioActive);
+            }
+            setPictureInPictureParams(b.build());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Home button / gesture: float the player above the home screen. */
+    private void maybeEnterPip() {
+        if (Build.VERSION.SDK_INT < 26 || !musicActive || callAudioActive || isFinishing()) {
+            return;
+        }
+        if (isInPictureInPictureMode()) {
+            return;
+        }
+        try {
+            enterPictureInPictureMode(new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9))
+                    .build());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        maybeEnterPip();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode,
+                                              Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        // The web layer switches to a clean video-only layout while floating.
+        evalJs("window.DuoCallPip && window.DuoCallPip(" + isInPictureInPictureMode + ")");
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -706,6 +757,7 @@ public class MainActivity extends Activity {
                     try {
                         if (active) {
                             startCallAudio();
+                            updatePipParams();
                             Notifications.cancelIncoming(MainActivity.this);
                             // A call takes over audio; stop the media foreground service.
                             try {
@@ -720,6 +772,7 @@ public class MainActivity extends Activity {
                             }
                         } else {
                             stopCallAudio();
+                            updatePipParams();
                             stopService(new Intent(MainActivity.this, CallService.class));
                         }
                     } catch (Throwable ignored) {
@@ -735,6 +788,8 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
+                        musicActive = active;
+                        updatePipParams();
                         Intent svc = new Intent(MainActivity.this, MusicService.class);
                         if (active) {
                             if (Build.VERSION.SDK_INT >= 26) {

@@ -7,6 +7,9 @@ https://private-duocall.vercel.app, plus:
 - `CallService` — foreground service of type `microphone` while a call runs.
 - `MusicService` — foreground service of type `mediaPlayback` while YouTube/radio
   plays, with a partial wake lock so the WebView is not frozen with the screen off.
+- Picture-in-Picture — while music/YouTube is playing, pressing Home floats the
+  player above the home screen (Android 8+). `pip-mode.js` strips the WebView
+  layout down to the video, so the floating window looks like a normal video PiP.
 
 The web app talks to the native side through `window.DuoCallNative`:
 
@@ -30,6 +33,8 @@ Native actions call back into the page:
   `window.DuoCallNativeEnd()` and stops the service.
 - **Pause music** (music notification) → opens MainActivity with
   `native_action=music_pause`, which runs `window.DuoCallMusicAction('pause')`.
+- **PiP** → `onPictureInPictureModeChanged` runs `window.DuoCallPip(true/false)`
+  so the page can switch to a video-only layout (`pip-mode.js`).
 
 In a normal browser `window.DuoCallNative` is undefined, so all of this is a no-op.
 
