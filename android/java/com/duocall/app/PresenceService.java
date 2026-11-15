@@ -18,6 +18,10 @@ public class PresenceService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        try {
+            CallStatus.onCallEnded(this);
+        } catch (Throwable ignored) {
+        }
         TelegramStatus.onExited(this);
         stopSelf();
         super.onTaskRemoved(rootIntent);

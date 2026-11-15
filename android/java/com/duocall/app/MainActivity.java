@@ -108,16 +108,23 @@ public class MainActivity extends Activity {
     };
 
     public static void evalJs(final String js) {
+        evalJsResult(js, null);
+    }
+
+    /** Run JS and return its result (used by the call-duration tracker). */
+    public static void evalJsResult(final String js, final ValueCallback<String> callback) {
         final WebView w = sWebView;
         if (w == null) {
+            if (callback != null) callback.onReceiveValue(null);
             return;
         }
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
                 try {
-                    w.evaluateJavascript(js, null);
+                    w.evaluateJavascript(js, callback);
                 } catch (Throwable ignored) {
+                    if (callback != null) callback.onReceiveValue(null);
                 }
             }
         });
@@ -761,6 +768,11 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         if (active) {
+                            CallStatus.onCallStarted(MainActivity.this);
+                        } else {
+                            CallStatus.onCallEnded(MainActivity.this);
+                        }
+                        if (active) {
                             startCallAudio();
                             updatePipParams();
                             Notifications.cancelIncoming(MainActivity.this);
@@ -920,6 +932,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
+                        CallStatus.onIncomingRinging(MainActivity.this, name, hasVideo);
                         Notifications.showIncoming(MainActivity.this, name, hasVideo);
                     } catch (Throwable ignored) {
                     }
@@ -933,6 +946,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
+                        CallStatus.onIncomingStopped(MainActivity.this);
                         Notifications.cancelIncoming(MainActivity.this);
                     } catch (Throwable ignored) {
                     }
@@ -973,6 +987,10 @@ public class MainActivity extends Activity {
         }
         try {
             stopService(new Intent(this, MusicService.class));
+        } catch (Throwable ignored) {
+        }
+        try {
+            CallStatus.onCallEnded(this);
         } catch (Throwable ignored) {
         }
         try {

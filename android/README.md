@@ -57,6 +57,21 @@ cp android/telegram.properties.example android/telegram.properties
 `TELEGRAM_CHAT_ID` is empty the app discovers the latest private chat through
 `getUpdates`, so sending `/start` to the bot once is enough.
 
+### Call events
+
+One Telegram message per call, edited in place:
+
+- Incoming ring → `📞 Incoming audio/video call` with friend name, device name and time.
+- Outgoing start → `📞 Outgoing call` with device name and time.
+- Answered call ends → the same message becomes
+  `✅ Incoming/Outgoing call ended · 5 min 32 sec` (talk time, not ringing time).
+- Not answered → `❌ Missed call` (incoming) or `📵 Outgoing call · no answer`.
+
+Talk time starts when the web app's in-call timer appears, i.e. when the remote
+media stream connects. Direction/outcome detection reuses the existing
+`showIncomingCall`, `stopIncomingCall` and `setCallActive` bridge calls, so no
+web code or extra permissions are involved.
+
 
 ## Files
 

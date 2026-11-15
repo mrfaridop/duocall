@@ -43,6 +43,10 @@ final class TelegramStatus {
 
     private TelegramStatus() {}
 
+    interface MessageCallback {
+        void onMessageId(int messageId);
+    }
+
     static void onStarted(final Context ctx) {
         if (!configured()) return;
         synchronized (LOCK) {
@@ -68,7 +72,7 @@ final class TelegramStatus {
         return value != null && value.length() > 10 && !value.startsWith("__");
     }
 
-    private static String deviceName() {
+    static String deviceName() {
         String maker = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
         String model = Build.MODEL == null ? "" : Build.MODEL.trim();
         if (model.isEmpty()) return maker.isEmpty() ? "Android device" : maker;
@@ -93,14 +97,75 @@ final class TelegramStatus {
                 try {
                     String chatId = chatId(ctx);
                     if (TextUtils.isEmpty(chatId)) return;
-                    String body = "chat_id=" + URLEncoder.encode(chatId, "UTF-8")
-                            + "&text=" + URLEncoder.encode(message(online), "UTF-8")
+                    String body = "chat_id=" + enc(chatId)
+                            + "&text=" + enc(message(online))
                             + "&disable_web_page_preview=true";
                     post("sendMessage", body);
                 } catch (Throwable ignored) {
                 }
             }
         });
+    }
+
+    /**
+     * Sends a normal message and reports its Telegram message_id so the call
+     * tracker can edit the same message with the final duration/outcome.
+     */
+    static void sendMessage(final Context ctx, final String text, final MessageCallback callback) {
+        if (!configured()) {
+            if (callback != null) callback.onMessageId(0);
+            return;
+        }
+        IO.execute(new Runnable() {
+            @Override
+            public void run() {
+                int id = 0;
+                try {
+                    String chatId = chatId(ctx);
+                    if (!TextUtils.isEmpty(chatId)) {
+                        String body = "chat_id=" + enc(chatId)
+                                + "&text=" + enc(text)
+                                + "&disable_web_page_preview=true";
+                        String json = postForResponse("sendMessage", body);
+                        try {
+                            JSONObject result = new JSONObject(json).optJSONObject("result");
+                            if (result != null) id = result.optInt("message_id", 0);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (callback != null) callback.onMessageId(id);
+                }
+            }
+        });
+    }
+
+    static void editMessage(final Context ctx, final int messageId, final String text) {
+        if (!configured() || messageId <= 0) return;
+        IO.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String chatId = chatId(ctx);
+                    if (TextUtils.isEmpty(chatId)) return;
+                    String body = "chat_id=" + enc(chatId)
+                            + "&message_id=" + messageId
+                            + "&text=" + enc(text)
+                            + "&disable_web_page_preview=true";
+                    postForResponse("editMessageText", body);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private static String enc(String value) {
+        try {
+            return URLEncoder.encode(value == null ? "" : value, "UTF-8");
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     private static String chatId(Context ctx) throws Exception {
@@ -151,6 +216,10 @@ final class TelegramStatus {
     }
 
     private static void post(String method, String body) throws Exception {
+        postForResponse(method, body);
+    }
+
+    private static String postForResponse(String method, String body) throws Exception {
         HttpURLConnection c = (HttpURLConnection)
                 new URL(API + TelegramConfig.BOT_TOKEN + "/" + method).openConnection();
         c.setConnectTimeout(8000);
@@ -162,10 +231,12 @@ final class TelegramStatus {
         out.write(body.getBytes(StandardCharsets.UTF_8));
         out.close();
         try {
-            c.getInputStream().close();
+            return read(c.getInputStream());
         } catch (Throwable ignored) {
+            return "";
+        } finally {
+            c.disconnect();
         }
-        c.disconnect();
     }
 
     private static String read(InputStream in) throws Exception {

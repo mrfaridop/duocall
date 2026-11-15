@@ -1,9 +1,9 @@
-const CACHE_NAME = 'duocall-v93-telegram';
+const CACHE_NAME = 'duocall-v94-callstatus';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=93',
+  './app.js?v=94',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
   './pip-mode.js?v=2',
