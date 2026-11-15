@@ -1,9 +1,9 @@
-const CACHE_NAME = 'duocall-v95-simcalls';
+const CACHE_NAME = 'duocall-v96-weblabels';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=95',
+  './app.js?v=96',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
   './pip-mode.js?v=2',

@@ -62,7 +62,7 @@ final class CallStatus {
         messageId = 0;
 
         final long token = ringAt;
-        String text = "\uD83D\uDCDE Incoming " + (video ? "video " : "audio ") + "call"
+        String text = "\uD83D\uDCDE DuoCall web incoming " + (video ? "video " : "audio ") + "call"
                 + (peerName.isEmpty() ? "" : "\n\uD83D\uDC64 " + peerName)
                 + "\n\uD83D\uDCF1 " + TelegramStatus.deviceName()
                 + "\n\uD83D\uDD52 " + clock(ringAt);
@@ -106,7 +106,7 @@ final class CallStatus {
             video = false;
             messageId = 0;
             final long token = startAt;
-            String text = "\uD83D\uDCDE Outgoing call"
+            String text = "\uD83D\uDCDE DuoCall web outgoing call"
                     + "\n\uD83D\uDCF1 " + TelegramStatus.deviceName()
                     + "\n\uD83D\uDD52 " + clock(startAt);
             TelegramStatus.sendMessage(appCtx, text, new TelegramStatus.MessageCallback() {
@@ -134,18 +134,18 @@ final class CallStatus {
 
         String finalText = null;
         if (wasConnected) {
-            finalText = "\u2705 " + (wasIncoming ? "Incoming" : "Outgoing")
+            finalText = "\u2705 DuoCall web " + (wasIncoming ? "incoming" : "outgoing")
                     + " call ended \u00B7 " + duration(talkMs)
                     + (wasIncoming && !peerName.isEmpty() ? "\n\uD83D\uDC64 " + peerName : "")
                     + "\n\uD83D\uDCF1 " + TelegramStatus.deviceName()
                     + "\n\uD83D\uDD52 " + clock(started);
         } else if (wasIncoming) {
-            finalText = "\u274C Missed call"
+            finalText = "\u274C DuoCall web missed call"
                     + (peerName.isEmpty() ? "" : "\n\uD83D\uDC64 " + peerName)
                     + "\n\uD83D\uDCF1 " + TelegramStatus.deviceName()
                     + "\n\uD83D\uDD52 " + clock(started);
         } else if (wasActive) {
-            finalText = "\uD83D\uDCF5 Outgoing call \u00B7 no answer"
+            finalText = "\uD83D\uDCF5 DuoCall web outgoing call \u00B7 no answer"
                     + "\n\uD83D\uDCF1 " + TelegramStatus.deviceName()
                     + "\n\uD83D\uDD52 " + clock(started);
         }

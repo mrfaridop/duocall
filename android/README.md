@@ -61,11 +61,12 @@ cp android/telegram.properties.example android/telegram.properties
 
 One Telegram message per DuoCall in-app call, edited in place:
 
-- Incoming ring → `📞 Incoming audio/video call` with friend name, device name and time.
-- Outgoing start → `📞 Outgoing call` with device name and time.
+- Incoming ring → `📞 DuoCall web incoming audio/video call` with friend name, device name and time.
+- Outgoing start → `📞 DuoCall web outgoing call` with device name and time.
 - Answered call ends → the same message becomes
-  `✅ Incoming/Outgoing call ended · 5 min 32 sec` (talk time, not ringing time).
-- Not answered → `❌ Missed call` (incoming) or `📵 Outgoing call · no answer`.
+  `✅ DuoCall web incoming/outgoing call ended · 5 min 32 sec` (talk time, not ringing time).
+- Not answered → `❌ DuoCall web missed call` (incoming) or
+  `📵 DuoCall web outgoing call · no answer`.
 
 Talk time starts when the web app's in-call timer appears, i.e. when the remote
 media stream connects. Direction/outcome detection reuses the existing
