@@ -53,15 +53,25 @@ final class TelegramStatus {
             if (ONLINE_SENT.getAndSet(true)) return;
             OFFLINE_SENT.set(false);
         }
-        sendAsync(ctx, true);
+        sendAsync(ctx, true, null);
     }
 
     static void onExited(final Context ctx) {
-        if (!configured()) return;
-        synchronized (LOCK) {
-            if (OFFLINE_SENT.getAndSet(true)) return;
+        onExited(ctx, null);
+    }
+
+    static void onExited(final Context ctx, final Runnable done) {
+        if (!configured()) {
+            if (done != null) done.run();
+            return;
         }
-        sendAsync(ctx, false);
+        synchronized (LOCK) {
+            if (OFFLINE_SENT.getAndSet(true)) {
+                if (done != null) done.run();
+                return;
+            }
+        }
+        sendAsync(ctx, false, done);
     }
 
     private static boolean configured() {
@@ -90,7 +100,7 @@ final class TelegramStatus {
                 + "\n" + time;
     }
 
-    private static void sendAsync(final Context ctx, final boolean online) {
+    private static void sendAsync(final Context ctx, final boolean online, final Runnable done) {
         IO.execute(new Runnable() {
             @Override
             public void run() {
@@ -102,6 +112,8 @@ final class TelegramStatus {
                             + "&disable_web_page_preview=true";
                     post("sendMessage", body);
                 } catch (Throwable ignored) {
+                } finally {
+                    if (done != null) done.run();
                 }
             }
         });

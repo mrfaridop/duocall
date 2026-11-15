@@ -51,6 +51,14 @@ public final class Notifications {
         music.setDescription("Keeps YouTube and radio playing when the screen is off");
         music.setShowBadge(false);
         nm.createNotificationChannel(music);
+
+        NotificationChannel presence = new NotificationChannel(
+                PresenceService.CHANNEL_ID, "Background active", NotificationManager.IMPORTANCE_LOW);
+        presence.setDescription("Keeps DuoCall online for SIM call alerts and Telegram presence");
+        presence.setShowBadge(false);
+        presence.setSound(null, null);
+        presence.enableVibration(false);
+        nm.createNotificationChannel(presence);
     }
 
     public static void showIncoming(Context c, String name, boolean hasVideo) {

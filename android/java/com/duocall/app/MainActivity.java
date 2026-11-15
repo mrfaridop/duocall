@@ -56,6 +56,13 @@ public class MainActivity extends Activity {
     private String pendingJs = null;
     private boolean musicActive = false;
 
+    private final BroadcastReceiver stopUiReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            finishAndRemoveTask();
+        }
+    };
+
     private AudioManager audioManager;
     private BluetoothAdapter bluetoothAdapter;
     private Handler audioHandler;
@@ -272,11 +279,22 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new NativeBridge(), "DuoCallNative");
         setContentView(webView);
 
+        try {
+            IntentFilter stopFilter = new IntentFilter(PresenceActionReceiver.ACTION_STOP_UI);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(stopUiReceiver, stopFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(stopUiReceiver, stopFilter);
+            }
+        } catch (Throwable ignored) {
+        }
+
         sWebView = webView;
         Notifications.ensureChannels(this);
         try {
             TelegramStatus.onStarted(this);
-            startService(new Intent(this, PresenceService.class));
+            PresenceService.startFromApp(this);
+            KeepAliveJobService.schedule(this);
             SimCallStatus.init(this);
             SimCallStatus.checkRecent(this);
         } catch (Throwable ignored) {
@@ -998,15 +1016,23 @@ public class MainActivity extends Activity {
         }
         long now = System.currentTimeMillis();
         if (now - lastBackPress < 2000) {
-            super.onBackPressed();
+            // Keep the activity (and WebView) alive in the background so web
+            // calls can still ring. Use the ongoing notification's Stop action
+            // for a real stop.
+            moveTaskToBack(true);
         } else {
             lastBackPress = now;
-            Toast.makeText(this, "Exit ke liye dobara back dabao", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Background me active rakhne ke liye dobara back dabao",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
     @Override
     protected void onDestroy() {
+        try {
+            unregisterReceiver(stopUiReceiver);
+        } catch (Throwable ignored) {
+        }
         try {
             stopCallAudio();
         } catch (Throwable ignored) {
@@ -1017,10 +1043,6 @@ public class MainActivity extends Activity {
         }
         try {
             CallStatus.onCallEnded(this);
-        } catch (Throwable ignored) {
-        }
-        try {
-            if (isFinishing()) TelegramStatus.onExited(this);
         } catch (Throwable ignored) {
         }
         if (sWebView == webView) {
