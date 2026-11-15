@@ -772,6 +772,9 @@ public class MainActivity extends Activity {
                         } else {
                             CallStatus.onCallEnded(MainActivity.this);
                         }
+                    } catch (Throwable ignored) {
+                    }
+                    try {
                         if (active) {
                             startCallAudio();
                             updatePipParams();
@@ -933,6 +936,9 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         CallStatus.onIncomingRinging(MainActivity.this, name, hasVideo);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
                         Notifications.showIncoming(MainActivity.this, name, hasVideo);
                     } catch (Throwable ignored) {
                     }
@@ -947,6 +953,9 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         CallStatus.onIncomingStopped(MainActivity.this);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
                         Notifications.cancelIncoming(MainActivity.this);
                     } catch (Throwable ignored) {
                     }
