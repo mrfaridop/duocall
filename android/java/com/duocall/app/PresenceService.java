@@ -139,7 +139,6 @@ public class PresenceService extends Service {
             b = new Notification.Builder(this);
         }
         b.setContentTitle("DuoCall active")
-                .setContentText("SIM call alerts + Telegram online")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setOngoing(true)
                 .setShowWhen(false)
