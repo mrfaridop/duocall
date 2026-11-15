@@ -25,5 +25,5 @@ dist/
 android/build/
 android/DuoCall.apk
 android/DuoCall.apk.idsig
-# APK is served by the site (/DuoCall.apk) and by the v1.4.3 release
-!DuoCall.apk
+# APK is served by the site (/DuoCall.apk) and by the release
+!/DuoCall.apk
