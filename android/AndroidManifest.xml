@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.duocall.app"
-    android:versionCode="16"
-    android:versionName="1.4.11">
+    android:versionCode="17"
+    android:versionName="1.4.12">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -67,7 +67,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps DuoCall online for SIM call alerts, Telegram presence and background messaging" />
+                android:value="Keeps DuoCall online for SIM call alerts, Telegram presence and background web-call notifications" />
         </service>
 
         <service

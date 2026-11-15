@@ -462,6 +462,7 @@ function checkUrlParams() {
   (("user1" !== t && "user2" !== t) || (config.myRole = t),
     a && (config.roomKey = sanitizeRoomKey(a)),
     saveConfig(),
+    syncNativePushTopic(),
     (sharedRoomKey.value = config.roomKey),
     updateRoleUI(),
     updateHdVoiceUI(),
@@ -712,7 +713,18 @@ async function getPushTopic(e = config.myRole) {
     ((a ^= t.charCodeAt(e)), (a = Math.imul(a, 16777619)));
   return `duocall2-${(a >>> 0).toString(36)}-${e}`;
 }
+let nativeTopicSeq = 0;
+async function syncNativePushTopic() {
+  const seq = ++nativeTopicSeq;
+  try {
+    const topic = await getPushTopic(config.myRole);
+    if (seq !== nativeTopicSeq) return;
+    const native = window.DuoCallNative;
+    if (native && "function" == typeof native.setPushTopic) native.setPushTopic(topic);
+  } catch (e) {}
+}
 async function syncPushSubscription() {
+  syncNativePushTopic();
   if (!("Notification" in window) || "granted" !== Notification.permission)
     return !1;
   if (!("serviceWorker" in navigator) || !("PushManager" in window))
@@ -3684,6 +3696,13 @@ window.DuoCallNativeDecline = function () {
 window.DuoCallNativeEnd = function () {
   try {
     endCall(!1, "Call ended");
+  } catch (e) {}
+};
+window.DuoCallNativeNotificationClick = function (url) {
+  try {
+    handleServiceWorkerMessage({
+      data: { type: "duocall-notification-click", url: String(url || "") },
+    });
   } catch (e) {}
 };
 window.DuoCallMusicAction = function (e) {
@@ -9363,7 +9382,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=99")
+          .register("./sw.js?v=100")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

@@ -19,6 +19,10 @@ import android.os.IBinder;
  *
  * The notification intentionally has no action buttons; stop the app with
  * Android Settings > Force stop or uninstall it.
+ *
+ * The service also owns the native ntfy call listener. It keeps the web-call
+ * push topic open in the background, so an incoming DuoCall still rings after
+ * the WebView has been destroyed by a Recents swipe.
  */
 public class PresenceService extends Service {
 
@@ -56,6 +60,10 @@ public class PresenceService extends Service {
             SimCallStatus.checkRecent(this);
         } catch (Throwable ignored) {
         }
+        try {
+            NtfyCallListener.start(this);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -86,6 +94,10 @@ public class PresenceService extends Service {
             CallStatus.onCallEnded(this);
         } catch (Throwable ignored) {
         }
+        try {
+            MainActivity.markTaskRemoved();
+        } catch (Throwable ignored) {
+        }
         KeepAliveJobService.schedule(this);
         super.onTaskRemoved(rootIntent);
     }
@@ -93,7 +105,14 @@ public class PresenceService extends Service {
     @Override
     public void onDestroy() {
         // No offline message here: the system can restart us (START_STICKY).
-        // The explicit notification "Stop" action sends offline.
+        try {
+            NtfyCallListener.stop();
+        } catch (Throwable ignored) {
+        }
+        try {
+            CallRinger.stop();
+        } catch (Throwable ignored) {
+        }
         super.onDestroy();
     }
 

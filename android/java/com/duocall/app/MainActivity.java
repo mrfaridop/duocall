@@ -45,13 +45,16 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 2001;
 
     public static final String EXTRA_NATIVE_ACTION = "native_action";
+    public static final String EXTRA_NATIVE_URL = "native_url";
     public static final String ACTION_ACCEPT = "accept";
     public static final String ACTION_MUSIC_PAUSE = "music_pause";
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private long lastBackPress = 0;
-    private static WebView sWebView;
+    private static volatile WebView sWebView;
+    private static volatile boolean sPageLoaded = false;
+    private static volatile boolean sTaskRemoved = false;
     private boolean pageLoaded = false;
     private String pendingJs = null;
     private boolean musicActive = false;
@@ -130,6 +133,16 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** True while the WebView is alive and has a loaded page. */
+    static boolean hasLiveWebView() {
+        return sWebView != null && sPageLoaded && !sTaskRemoved;
+    }
+
+    /** Called from PresenceService when the task is swiped out of Recents. */
+    static void markTaskRemoved() {
+        sTaskRemoved = true;
+    }
+
     /** Keep the system PiP parameters in sync with the media state. */
     private void updatePipParams() {
         if (Build.VERSION.SDK_INT < 26) {
@@ -181,6 +194,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sTaskRemoved = false;
 
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
@@ -214,11 +228,13 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 pageLoaded = false;
+                sPageLoaded = false;
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 pageLoaded = true;
+                sPageLoaded = true;
                 if (pendingJs != null) {
                     String js = pendingJs;
                     pendingJs = null;
@@ -304,8 +320,20 @@ public class MainActivity extends Activity {
         handleNativeAction(getIntent());
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        sTaskRemoved = false;
+    }
+
     private void handleNativeAction(Intent intent) {
         if (intent == null) {
+            return;
+        }
+        final String nativeUrl = intent.getStringExtra(EXTRA_NATIVE_URL);
+        if (nativeUrl != null) {
+            intent.removeExtra(EXTRA_NATIVE_URL);
+            handleNativeUrl(nativeUrl);
             return;
         }
         final String action = intent.getStringExtra(EXTRA_NATIVE_ACTION);
@@ -319,6 +347,18 @@ public class MainActivity extends Activity {
         } else if (ACTION_MUSIC_PAUSE.equals(action)) {
             runJsWhenReady("window.DuoCallMusicAction && window.DuoCallMusicAction('pause')");
         }
+    }
+
+    private void handleNativeUrl(final String url) {
+        if (url == null || url.trim().isEmpty()) {
+            return;
+        }
+        try {
+            Notifications.cancelBackgroundIncoming(this);
+        } catch (Throwable ignored) {
+        }
+        runJsWhenReady("window.DuoCallNativeNotificationClick && window.DuoCallNativeNotificationClick("
+                + JSONObject.quote(url) + ")");
     }
 
     private void runJsWhenReady(String js) {
@@ -948,6 +988,22 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setPushTopic(final String topic) {
+            if (topic == null) {
+                return;
+            }
+            final String value = topic.trim();
+            if (!value.matches("[A-Za-z0-9_-]{1,64}")) {
+                return;
+            }
+            try {
+                NtfyCallListener.setTopic(MainActivity.this, value);
+                NtfyCallListener.start(MainActivity.this);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @JavascriptInterface
         public void showIncomingCall(final String name, final boolean hasVideo) {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override
@@ -1025,6 +1081,7 @@ public class MainActivity extends Activity {
         }
         if (sWebView == webView) {
             sWebView = null;
+            sPageLoaded = false;
         }
         if (webView != null) {
             webView.destroy();

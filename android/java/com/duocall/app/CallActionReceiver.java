@@ -12,6 +12,7 @@ public class CallActionReceiver extends BroadcastReceiver {
 
     public static final String ACTION_DECLINE = "com.duocall.app.DECLINE_CALL";
     public static final String ACTION_END = "com.duocall.app.END_CALL";
+    public static final String ACTION_DISMISS = "com.duocall.app.DISMISS_CALL";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -23,6 +24,9 @@ public class CallActionReceiver extends BroadcastReceiver {
         if (ACTION_DECLINE.equals(action)) {
             Notifications.cancelIncoming(context);
             MainActivity.evalJs("window.DuoCallNativeDecline && window.DuoCallNativeDecline()");
+        } else if (ACTION_DISMISS.equals(action)) {
+            // User swiped the background call notification: stop the ringer too.
+            Notifications.cancelIncoming(context);
         } else if (ACTION_END.equals(action)) {
             Notifications.cancelIncoming(context);
             MainActivity.evalJs("window.DuoCallNativeEnd && window.DuoCallNativeEnd()");

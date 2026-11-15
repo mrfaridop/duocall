@@ -16,7 +16,9 @@ import android.os.Build;
 public final class Notifications {
 
     public static final String INCOMING_CHANNEL = "duocall_incoming_v1";
+    public static final String BACKGROUND_CALL_CHANNEL = "duocall_background_calls_v1";
     public static final int INCOMING_ID = 4712;
+    public static final int BACKGROUND_INCOMING_ID = 4714;
 
     private Notifications() {
     }
@@ -39,6 +41,16 @@ public final class Notifications {
         incoming.setSound(null, null); // web app already plays its ringtone
         incoming.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(incoming);
+
+        NotificationChannel background = new NotificationChannel(
+                BACKGROUND_CALL_CHANNEL, "Background calls", NotificationManager.IMPORTANCE_HIGH);
+        background.setDescription("Rings for a DuoCall web call after the app was swiped away");
+        background.setShowBadge(true);
+        background.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        // CallRinger plays the looping ringtone and vibration itself.
+        background.setSound(null, null);
+        background.enableVibration(false);
+        nm.createNotificationChannel(background);
 
         NotificationChannel active = new NotificationChannel(
                 CallService.CHANNEL_ID, "Call protection", NotificationManager.IMPORTANCE_LOW);
@@ -63,6 +75,7 @@ public final class Notifications {
 
     public static void showIncoming(Context c, String name, boolean hasVideo) {
         ensureChannels(c);
+        cancelBackgroundIncoming(c);
 
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) {
@@ -117,13 +130,83 @@ public final class Notifications {
         }
     }
 
+    public static void showBackgroundIncoming(Context c, String title, String body,
+                                              String clickUrl) {
+        ensureChannels(c);
+
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) {
+            CallRinger.start(c);
+            return;
+        }
+
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+
+        Intent open = new Intent(c, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (clickUrl != null && !clickUrl.isEmpty()) {
+            open.putExtra(MainActivity.EXTRA_NATIVE_URL, clickUrl);
+        }
+        PendingIntent openPi = PendingIntent.getActivity(c, 13, open, flags);
+
+        Intent dismiss = new Intent(c, CallActionReceiver.class);
+        dismiss.setAction(CallActionReceiver.ACTION_DISMISS);
+        PendingIntent dismissPi = PendingIntent.getBroadcast(c, 14, dismiss, flags);
+
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            b = new Notification.Builder(c, BACKGROUND_CALL_CHANNEL);
+        } else {
+            b = new Notification.Builder(c);
+        }
+        b.setContentTitle(title)
+                .setContentText(body)
+                .setStyle(new Notification.BigTextStyle().bigText(body))
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentIntent(openPi)
+                .setDeleteIntent(dismissPi)
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_CALL)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setPriority(Notification.PRIORITY_MAX);
+        if (Build.VERSION.SDK_INT >= 26) {
+            b.setTimeoutAfter(60000L);
+        }
+
+        try {
+            // Remove a stale web notification left over from the destroyed WebView.
+            nm.cancel(INCOMING_ID);
+            nm.notify(BACKGROUND_INCOMING_ID, b.build());
+        } catch (Throwable ignored) {
+        }
+        CallRinger.start(c);
+    }
+
+    public static void cancelBackgroundIncoming(Context c) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(BACKGROUND_INCOMING_ID);
+            }
+        } catch (Throwable ignored) {
+        }
+        CallRinger.stop();
+    }
+
     public static void cancelIncoming(Context c) {
         try {
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 nm.cancel(INCOMING_ID);
+                nm.cancel(BACKGROUND_INCOMING_ID);
             }
         } catch (Throwable ignored) {
         }
+        CallRinger.stop();
     }
 }

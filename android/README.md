@@ -20,6 +20,9 @@ The web app talks to the native side through `window.DuoCallNative`:
   Shows a high-importance notification with **Accept** and **Decline** actions.
 - `stopIncomingCall()` – called when the incoming notification is no longer relevant
   (accepted, declined, missed, caller cancelled).
+- `setPushTopic(topic)` – gives the native background listener the current ntfy
+  call topic (derived from room key + role). Called on load and after role/room
+  changes.
 - `setMusicActive(bool)` – true when YouTube/radio starts, false on pause/stop/end.
   Starts/stops `MusicService` (mediaPlayback + partial wake lock). On Android 12+
   this is called from a user play action while the app is visible.
@@ -33,6 +36,9 @@ Native actions call back into the page:
   `window.DuoCallNativeEnd()` and stops the service.
 - **Pause music** (music notification) → opens MainActivity with
   `native_action=music_pause`, which runs `window.DuoCallMusicAction('pause')`.
+- **Background web-call notification tap** → opens MainActivity with
+  `native_url=<call URL>`, which runs `window.DuoCallNativeNotificationClick(url)`
+  so the app switches room/role and joins the ringing call without a full reload.
 - **PiP** → `onPictureInPictureModeChanged` runs `window.DuoCallPip(true/false)`
   so the page can switch to a video-only layout (`pip-mode.js`).
 
@@ -60,6 +66,41 @@ a Settings force-stop Android blocks broadcasts and jobs until the app is opened
 again, so the service cannot restart itself and no offline message can be sent.
 The app is designed to be left running; to stop it, use Settings > Force stop or
 uninstall it.
+
+## Background web-call notifications (ntfy)
+
+The web app already publishes an ntfy message to the callee's topic when a web
+call starts. That covers browsers/PWAs, but a WebView's service worker cannot be
+relied on after Android destroys the WebView.
+
+The APK therefore keeps a second, native ntfy listener:
+
+- `NtfyCallListener` runs an SSE connection to
+  `https://ntfy.sh/<topic>/sse` inside the always-on `PresenceService`.
+- The web app passes its **own** topic through `DuoCallNative.setPushTopic(topic)`;
+  the topic is stored in SharedPreferences and survives swipe/reboot/app update.
+- When a call message arrives and the WebView is **not** alive (Recents swipe,
+  process restart, reboot), `Notifications.showBackgroundIncoming` posts a
+  high-importance call notification and `CallRinger` starts a looping ringtone +
+  vibration.
+- If the WebView is alive, the native listener stays quiet and the web app rings
+  as usual, so there is no duplicate notification.
+- Tapping the notification opens the call URL through the JS bridge. The
+  notification and ringer stop after 60 seconds, when the call is answered, or
+  when the web app reports that ringing ended.
+- Messages older than 90 seconds are ignored, and ntfy message ids are
+  deduplicated so SSE replay does not ring twice.
+
+This is intentionally **not** FCM: no Firebase/Google Play Services dependency,
+and the push system already exists in the web app. The ntfy topic is public, so
+the room key must remain private.
+
+Limitations:
+
+- A Settings **Force stop** still blocks everything until the app is opened.
+- The notification is tap-to-open only; it does not answer the call by itself.
+- The native listener needs the topic to have been set once by opening the app
+  after install. After that, it survives swipe/reboot.
 
 ## Telegram online/offline status
 
@@ -139,14 +180,19 @@ background phone-state receiver or kill the service.
 - `java/com/duocall/app/CallService.java` – foreground service (mic type), notification,
   partial wake lock (6h safety timeout), End-call action.
 - `java/com/duocall/app/PresenceService.java` – always-on foreground service
-  (`specialUse` type), persistent "DuoCall active" notification (no actions).
+  (`specialUse` type), persistent "DuoCall active" notification (no actions),
+  and owner of the native ntfy call listener.
+- `java/com/duocall/app/NtfyCallListener.java` – SSE listener for the web app's
+  ntfy call topic; posts background call notifications when the WebView is gone.
+- `java/com/duocall/app/CallRinger.java` – looping ringtone + vibration for the
+  background call notification.
 - `java/com/duocall/app/BootReceiver.java` – restarts the service after reboot /
   app update.
 - `java/com/duocall/app/KeepAliveJobService.java` – 15-minute persisted watchdog.
 - `java/com/duocall/app/MusicService.java` – foreground service (mediaPlayback type),
   notification with Pause, partial wake lock (12h safety timeout).
-- `java/com/duocall/app/Notifications.java` – channels + incoming-call notification
-  with Accept/Decline actions.
+- `java/com/duocall/app/Notifications.java` – channels, in-app incoming-call
+  notification with Accept/Decline actions, and the background-call notification.
 - `java/com/duocall/app/CallActionReceiver.java` – notification action handling
   (Decline / End → JS bridge).
 - `java/com/duocall/app/CallStatus.java` – DuoCall web-call events → Telegram.
@@ -201,8 +247,8 @@ When the APK changes, also copy it to the deployed site so it can be downloaded
 from any device:
 
 ```bash
-cp duocall-apk/DuoCall.apk private-duocall-code/DuoCall.apk
-cd private-duocall-code && vercel deploy --prod --yes --scope mr-farid
+cp android/DuoCall.apk DuoCall.apk
+cd /root/duocall-code && vercel deploy --prod --yes --scope mr-farid --project private-duocall
 ```
 
 Download URL: https://private-duocall.vercel.app/DuoCall.apk
@@ -221,8 +267,10 @@ Download URL: https://private-duocall.vercel.app/DuoCall.apk
    To stop it, use Settings > Force stop or uninstall it; no offline message is
    sent.
 6. Start a call: a "DuoCall call active" notification appears.
-7. Screen off for 2-3 minutes, then check the other side still hears you.
-8. Play YouTube/radio, turn the screen off: a "DuoCall music" notification appears
+7. Swipe DuoCall out of Recents, then call it from the other phone. The native
+   background-call notification should ring; tap it to open and join the call.
+8. Screen off for 2-3 minutes, then check the other side still hears you.
+9. Play YouTube/radio, turn the screen off: a "DuoCall music" notification appears
    and audio should keep playing. Use its **Pause** action to stop.
 
 For future versions bump `android:versionCode` / `android:versionName` in
