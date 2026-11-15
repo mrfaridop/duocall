@@ -21,7 +21,7 @@ public class PresenceActionReceiver extends BroadcastReceiver {
         Context app = context.getApplicationContext();
 
         app.getSharedPreferences("duocall_keepalive", Context.MODE_PRIVATE)
-                .edit().putBoolean("stopped", true).apply();
+                .edit().putBoolean("stopped", true).commit();
         KeepAliveJobService.cancel(app);
         try {
             CallStatus.onCallEnded(app);
