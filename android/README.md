@@ -174,8 +174,10 @@ Download URL: https://private-duocall.vercel.app/DuoCall.apk
 
 1. Open Downloads, tap `DuoCall.apk`.
 2. Allow "install unknown apps" for the browser/file manager when asked.
-3. Open DuoCall, grant Camera + Mic + Notifications.
-4. Allow the battery-optimisation exemption prompt.
+3. Open DuoCall, grant Camera + Mic + Notifications + **Phone + Call logs**
+   (Phone/Call logs are only used for the SIM call Telegram alerts).
+4. Allow the battery-optimisation exemption prompt. On Xiaomi/MIUI also enable
+   **Autostart** for DuoCall so the `PHONE_STATE` receiver can wake the app.
 5. Start a call: a "DuoCall call active" notification appears.
 6. Screen off for 2-3 minutes, then check the other side still hears you.
 7. Play YouTube/radio, turn the screen off: a "DuoCall music" notification appears
