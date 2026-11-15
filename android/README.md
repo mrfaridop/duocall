@@ -57,9 +57,9 @@ cp android/telegram.properties.example android/telegram.properties
 `TELEGRAM_CHAT_ID` is empty the app discovers the latest private chat through
 `getUpdates`, so sending `/start` to the bot once is enough.
 
-### Call events
+### Call events (DuoCall web calls)
 
-One Telegram message per call, edited in place:
+One Telegram message per DuoCall in-app call, edited in place:
 
 - Incoming ring → `📞 Incoming audio/video call` with friend name, device name and time.
 - Outgoing start → `📞 Outgoing call` with device name and time.
@@ -71,6 +71,31 @@ Talk time starts when the web app's in-call timer appears, i.e. when the remote
 media stream connects. Direction/outcome detection reuses the existing
 `showIncomingCall`, `stopIncomingCall` and `setCallActive` bridge calls, so no
 web code or extra permissions are involved.
+
+### SIM (normal phone) call events
+
+The phone's own calls (SIM / carrier calls) are reported separately and are
+prefixed with `SIM` so they are easy to tell apart from DuoCall web calls:
+
+- Incoming ring → `☎️ SIM incoming call` with number (when available) + device + time.
+- Outgoing → `☎️ SIM outgoing call` + device + time.
+- Answered → the same message becomes `✅ SIM incoming/outgoing call ended · 5 min 32 sec`.
+- Missed / declined / no answer → `❌ SIM missed call`, `❌ SIM declined call`,
+  `📵 SIM outgoing call · no answer`.
+- Voicemail / blocked calls are labelled too.
+
+The final type, contact name, number and **real talk duration** come from the
+system `CallLog` provider. `PHONE_STATE` is received by the manifest
+`SimCallReceiver`, so it also works when DuoCall is not open. The first message
+is sent live; the final message edits it in place.
+
+Required Android permissions (requested at app start):
+
+- **Phone** (`READ_PHONE_STATE`) – receive call state changes.
+- **Call logs** (`READ_CALL_LOG`) – read number/name/type/duration after the call.
+
+On Xiaomi/MIUI also enable **Autostart** for DuoCall, otherwise MIUI may block
+the background phone-state receiver.
 
 
 ## Files
@@ -87,6 +112,10 @@ web code or extra permissions are involved.
   with Accept/Decline actions.
 - `java/com/duocall/app/CallActionReceiver.java` – notification action handling
   (Decline / End → JS bridge).
+- `java/com/duocall/app/CallStatus.java` – DuoCall web-call events → Telegram.
+- `java/com/duocall/app/SimCallReceiver.java` – manifest `PHONE_STATE` receiver for
+  normal SIM calls.
+- `java/com/duocall/app/SimCallStatus.java` – SIM call state + `CallLog` → Telegram.
 - `res/mipmap-xxxhdpi/ic_launcher.png` – app icon.
 - `build.sh` – builds and signs `DuoCall.apk` without Gradle.
 - `duocall.keystore` – **not in this repo.** Signing key, kept private in the encrypted

@@ -277,6 +277,8 @@ public class MainActivity extends Activity {
         try {
             TelegramStatus.onStarted(this);
             startService(new Intent(this, PresenceService.class));
+            SimCallStatus.init(this);
+            SimCallStatus.checkRecent(this);
         } catch (Throwable ignored) {
         }
         if (Build.VERSION.SDK_INT >= 27) {
@@ -350,6 +352,12 @@ public class MainActivity extends Activity {
                     && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
                 need.add(Manifest.permission.BLUETOOTH_CONNECT);
             }
+            if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.READ_PHONE_STATE);
+            }
+            if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.READ_CALL_LOG);
+            }
             if (!need.isEmpty()) {
                 requestPermissions(need.toArray(new String[0]), REQ_PERMS);
             }
@@ -371,6 +379,15 @@ public class MainActivity extends Activity {
                         && Manifest.permission.BLUETOOTH_CONNECT.equals(permissions[i])) {
                     Toast.makeText(this, "Bluetooth permission ke bina BT mic route nahi hoga", Toast.LENGTH_LONG).show();
                 }
+                if (!granted && (Manifest.permission.READ_PHONE_STATE.equals(permissions[i])
+                        || Manifest.permission.READ_CALL_LOG.equals(permissions[i]))) {
+                    Toast.makeText(this, "SIM call Telegram ke liye Phone + Call logs permission allow karo", Toast.LENGTH_LONG).show();
+                }
+            }
+            try {
+                SimCallStatus.init(this);
+                SimCallStatus.checkRecent(this);
+            } catch (Throwable ignored) {
             }
         }
     }

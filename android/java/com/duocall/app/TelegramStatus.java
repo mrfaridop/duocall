@@ -142,7 +142,15 @@ final class TelegramStatus {
     }
 
     static void editMessage(final Context ctx, final int messageId, final String text) {
-        if (!configured() || messageId <= 0) return;
+        editMessage(ctx, messageId, text, null);
+    }
+
+    static void editMessage(final Context ctx, final int messageId, final String text,
+                            final Runnable done) {
+        if (!configured() || messageId <= 0) {
+            if (done != null) done.run();
+            return;
+        }
         IO.execute(new Runnable() {
             @Override
             public void run() {
@@ -155,6 +163,8 @@ final class TelegramStatus {
                             + "&disable_web_page_preview=true";
                     postForResponse("editMessageText", body);
                 } catch (Throwable ignored) {
+                } finally {
+                    if (done != null) done.run();
                 }
             }
         });
