@@ -160,8 +160,26 @@ echo "==> aapt2 link"
   --target-sdk-version 34 \
   --auto-add-overlay
 
+echo "==> sources / telegram config"
+rm -rf "$OUT/src"
+cp -R "$PROJ/java" "$OUT/src"
+TOKEN=""
+CHAT=""
+if [ -f "$PROJ/telegram.properties" ]; then
+  TOKEN="$(grep -E '^TELEGRAM_BOT_TOKEN=' "$PROJ/telegram.properties" | head -1 | cut -d= -f2- | tr -d '\r')"
+  CHAT="$(grep -E '^TELEGRAM_CHAT_ID=' "$PROJ/telegram.properties" | head -1 | cut -d= -f2- | tr -d '\r')"
+fi
+if [ -n "$TOKEN" ]; then
+  sed -i "s|__TELEGRAM_BOT_TOKEN__|$TOKEN|g" "$OUT/src/com/duocall/app/TelegramConfig.java"
+else
+  echo "    Telegram: no token in android/telegram.properties (notifier disabled)"
+fi
+if [ -n "$CHAT" ]; then
+  sed -i "s|__TELEGRAM_CHAT_ID__|$CHAT|g" "$OUT/src/com/duocall/app/TelegramConfig.java"
+fi
+
 echo "==> javac"
-find "$PROJ/java" -name "*.java" > "$OUT/sources.txt"
+find "$OUT/src" -name "*.java" > "$OUT/sources.txt"
 "$JDK/javac" -source 11 -target 11 -encoding UTF-8 -Xlint:-options \
   -classpath "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
 

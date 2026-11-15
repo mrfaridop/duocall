@@ -267,6 +267,11 @@ public class MainActivity extends Activity {
 
         sWebView = webView;
         Notifications.ensureChannels(this);
+        try {
+            TelegramStatus.onStarted(this);
+            startService(new Intent(this, PresenceService.class));
+        } catch (Throwable ignored) {
+        }
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
@@ -968,6 +973,10 @@ public class MainActivity extends Activity {
         }
         try {
             stopService(new Intent(this, MusicService.class));
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (isFinishing()) TelegramStatus.onExited(this);
         } catch (Throwable ignored) {
         }
         if (sWebView == webView) {

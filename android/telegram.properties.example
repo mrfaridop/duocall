@@ -1,0 +1,6 @@
+# Copy to telegram.properties (git-ignored) before building the APK.
+# Token is injected into TelegramConfig at build time and stays out of git.
+# CHAT_ID is optional — when empty the APK discovers the latest private chat
+# after you send /start to the bot once.
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=

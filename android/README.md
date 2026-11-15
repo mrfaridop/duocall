@@ -38,6 +38,26 @@ Native actions call back into the page:
 
 In a normal browser `window.DuoCallNative` is undefined, so all of this is a no-op.
 
+## Telegram online/offline status
+
+Native-only (no web code involved):
+
+- App process starts → `🟢 DuoCall: <device model> is online`.
+- App fully closed (Recents swipe / Back-exit) → `🔴 DuoCall: <device model> is offline`.
+- Home / PiP does **not** send offline, because music and calls keep running.
+
+Credentials are injected at build time, never committed:
+
+```bash
+cp android/telegram.properties.example android/telegram.properties
+# fill TELEGRAM_BOT_TOKEN (and optional TELEGRAM_CHAT_ID)
+```
+
+`build.sh` substitutes the values into `TelegramConfig.java` while compiling. When
+`TELEGRAM_CHAT_ID` is empty the app discovers the latest private chat through
+`getUpdates`, so sending `/start` to the bot once is enough.
+
+
 ## Files
 
 - `AndroidManifest.xml` – package `com.duocall.app`, targetSdk 34, FGS types
