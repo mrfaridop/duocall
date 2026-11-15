@@ -694,13 +694,13 @@ async function getNtfyPushPublicKey() {
     ntfyConfigPromise
   );
 }
-async function getPushTopic(e = config.myRole) {
-  const t = `duocall-push-v1:${config.roomKey}:${e}`;
+async function getPushTopic(e = config.myRole, t = config.roomKey) {
+  const n = `duocall-push-v1:${t}:${e}`;
   try {
     if (window.crypto && window.crypto.subtle && window.TextEncoder) {
       const e = await window.crypto.subtle.digest(
         "SHA-256",
-        new TextEncoder().encode(t),
+        new TextEncoder().encode(n),
       );
       return `duocall2-${Array.from(new Uint8Array(e))
         .slice(0, 16)
@@ -709,19 +709,45 @@ async function getPushTopic(e = config.myRole) {
     }
   } catch (e) {}
   let a = 2166136261;
-  for (let e = 0; e < t.length; e++)
-    ((a ^= t.charCodeAt(e)), (a = Math.imul(a, 16777619)));
+  for (let e = 0; e < n.length; e++)
+    ((a ^= n.charCodeAt(e)), (a = Math.imul(a, 16777619)));
   return `duocall2-${(a >>> 0).toString(36)}-${e}`;
 }
+
+function getDeviceId() {
+  let e = localStorage.getItem("duocall-device-id-v1");
+  if (!e) {
+    e = "dc-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    try {
+      localStorage.setItem("duocall-device-id-v1", e);
+    } catch (e) {}
+  }
+  return e;
+}
 let nativeTopicSeq = 0;
-async function syncNativePushTopic() {
+function syncNativePushTopic() {
   const seq = ++nativeTopicSeq;
-  try {
-    const topic = await getPushTopic(config.myRole);
-    if (seq !== nativeTopicSeq) return;
-    const native = window.DuoCallNative;
-    if (native && "function" == typeof native.setPushTopic) native.setPushTopic(topic);
-  } catch (e) {}
+  const role = config.myRole;
+  const room = config.roomKey;
+  const deviceId = getDeviceId();
+  const native = window.DuoCallNative;
+  // Set both role topics natively and synchronously so the listener is updated
+  // even if the app is swiped before the async SHA digest finishes.
+  if (native && "function" == typeof native.setPushContext) {
+    try {
+      native.setPushContext(room, role, deviceId);
+    } catch (e) {}
+  }
+  // Asynchronous confirmation (matches the web-push topic algorithm exactly).
+  (async () => {
+    try {
+      const topic = await getPushTopic(role, room);
+      if (seq !== nativeTopicSeq) return;
+      if (native && "function" == typeof native.setPushTopic) {
+        native.setPushTopic(topic);
+      }
+    } catch (e) {}
+  })();
 }
 async function syncPushSubscription() {
   syncNativePushTopic();
@@ -798,7 +824,8 @@ async function notifyRemoteCall(e, t) {
       c.searchParams.set("incoming", e),
       t && c.searchParams.set("video", "1"));
     const o = "user1" === config.myRole ? "User 1" : "Friend",
-      r = new AbortController();
+      r = new AbortController(),
+      d = getDeviceId();
     a = setTimeout(() => r.abort(), 4e3);
     return (
       await fetch(`${PUSH_RELAY}/`, {
@@ -811,6 +838,9 @@ async function notifyRemoteCall(e, t) {
           priority: 5,
           tags: ["telephone_receiver"],
           click: c.toString(),
+          deviceId: d,
+          targetRole: i,
+          room: config.roomKey,
         }),
         signal: r.signal,
       })

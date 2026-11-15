@@ -12,6 +12,9 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -19,21 +22,24 @@ import java.util.Set;
 /**
  * Native background listener for DuoCall web calls.
  *
- * The web app already publishes an ntfy message to the callee's topic whenever
- * a web call starts. The WebView's service worker cannot receive that push
- * reliably after Android destroys the WebView, so this listener keeps an SSE
- * connection to the same topic inside the always-on foreground service.
+ * The web app publishes an ntfy message to the callee's topic whenever a web
+ * call starts. A WebView's service worker cannot be relied on after Android
+ * destroys the WebView, so this listener keeps an SSE connection to the same
+ * topics inside the always-on foreground service.
  *
- * When the WebView is gone (Recents swipe, process restart, reboot) a message
- * shows a native incoming-call notification and starts CallRinger. If the
- * WebView is alive the web app handles the call itself, so the native path
- * stays out of the way.
+ * The listener subscribes to BOTH role topics (user1 + user2) for the room, so
+ * a call still arrives even when both phones accidentally selected the same
+ * role. The caller includes the target role + device id in the payload; the
+ * listener ignores its own messages and only rings when the web app cannot
+ * handle it (WebView gone, or the call targets the other role).
  */
 final class NtfyCallListener {
 
     private static final String TAG = "DuoCallNtfy";
     private static final String PREFS = "duocall_native_push";
-    private static final String KEY_TOPIC = "topic";
+    private static final String KEY_ROOM = "room";
+    private static final String KEY_ROLE = "role";
+    private static final String KEY_DEVICE_ID = "device_id";
     private static final String KEY_LAST_PREFIX = "last_time_";
     private static final long STALE_MS = 90000L;
     private static final int READ_TIMEOUT_MS = 60000;
@@ -44,33 +50,55 @@ final class NtfyCallListener {
 
     private static Thread worker;
     private static volatile boolean running;
-    private static volatile String activeTopic = "";
     private static volatile long generation;
+
+    private static volatile String activeRoomKey = "";
+    private static volatile String activeRole = "";
+    private static volatile String activeDeviceId = "";
+    private static volatile String[] activeTopics = new String[0];
 
     private NtfyCallListener() {
     }
 
     static void start(Context ctx) {
         final Context app = ctx.getApplicationContext();
-        final String topic = topic(app);
+        SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        start(app, p.getString(KEY_ROOM, ""), p.getString(KEY_ROLE, ""), p.getString(KEY_DEVICE_ID, ""));
+    }
+
+    /**
+     * (Re)start listening to both role topics for the given room.
+     *
+     * @param roomKey current room key
+     * @param role    this device's own role ("user1" or "user2")
+     * @param deviceId persistent device id used to ignore self-sent pushes
+     */
+    static void start(Context ctx, String roomKey, String role, String deviceId) {
+        final Context app = ctx.getApplicationContext();
+        final String[] topics = new String[] {
+                topicFor(roomKey, "user1"),
+                topicFor(roomKey, "user2")
+        };
         synchronized (LOCK) {
-            if (topic.isEmpty()) {
+            if (topics[0].isEmpty() || topics[1].isEmpty()) {
                 stopLocked();
                 return;
             }
-            if (worker != null && worker.isAlive() && topic.equals(activeTopic)) {
+            if (worker != null && worker.isAlive()
+                    && activeRoomKey.equals(roomKey)
+                    && Arrays.equals(activeTopics, topics)) {
+                activeRole = role != null ? role : "";
+                activeDeviceId = deviceId != null ? deviceId : "";
                 return;
             }
             stopLocked();
-            activeTopic = topic;
+            activeRoomKey = roomKey;
+            activeRole = role != null ? role : "";
+            activeDeviceId = deviceId != null ? deviceId : "";
+            activeTopics = topics;
             running = true;
             final long gen = ++generation;
-            worker = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    listen(app, topic, gen);
-                }
-            }, "duocall-ntfy");
+            worker = new Thread(() -> listen(app, topics, gen), "duocall-ntfy");
             worker.setDaemon(true);
             worker.start();
         }
@@ -82,22 +110,55 @@ final class NtfyCallListener {
         }
     }
 
-    static String topic(Context c) {
-        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String value = p.getString(KEY_TOPIC, "");
-        return value == null ? "" : value;
+    /**
+     * Compute the ntfy topic for a room + role, matching the web app's
+     * getPushTopic() (SHA-256 of "duocall-push-v1:<room>:<role>", first 16
+     * bytes hex, prefixed with "duocall2-").
+     */
+    static String topicFor(String roomKey, String role) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] hash = md.digest(
+                    ("duocall-push-v1:" + roomKey + ":" + role).getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder("duocall2-");
+            for (int i = 0; i < 16; i++) {
+                sb.append(String.format("%02x", hash[i] & 0xff));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
-    static void setTopic(Context c, String topic) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_TOPIC, topic)
-                .commit();
+    static String room(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return p.getString(KEY_ROOM, "");
+    }
+
+    static String role(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return p.getString(KEY_ROLE, "");
+    }
+
+    static String deviceId(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return p.getString(KEY_DEVICE_ID, "");
+    }
+
+    static void setContext(Context c, String roomKey, String role, String deviceId) {
+        SharedPreferences.Editor e = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        e.putString(KEY_ROOM, roomKey == null ? "" : roomKey);
+        e.putString(KEY_ROLE, role == null ? "" : role);
+        e.putString(KEY_DEVICE_ID, deviceId == null ? "" : deviceId);
+        e.apply();
     }
 
     private static void stopLocked() {
         running = false;
-        activeTopic = "";
+        activeRoomKey = "";
+        activeRole = "";
+        activeDeviceId = "";
+        activeTopics = new String[0];
         generation++;
         Thread t = worker;
         worker = null;
@@ -109,14 +170,15 @@ final class NtfyCallListener {
         }
     }
 
-    private static void listen(Context app, String topic, long gen) {
+    private static void listen(Context app, String[] topics, long gen) {
         long backoff = 1000L;
-        while (running && gen == generation && topic.equals(activeTopic)) {
+        String topicParam = android.text.TextUtils.join(",", topics);
+        while (running && gen == generation) {
             HttpURLConnection c = null;
             try {
                 String url = "https://ntfy.sh/"
-                        + URLEncoder.encode(topic, "UTF-8")
-                        + "/sse?since=" + since(app, topic);
+                        + URLEncoder.encode(topicParam, "UTF-8")
+                        + "/sse?since=" + since(app);
                 c = (HttpURLConnection) new URL(url).openConnection();
                 c.setRequestProperty("Accept", "text/event-stream");
                 c.setRequestProperty("Cache-Control", "no-cache");
@@ -130,11 +192,10 @@ final class NtfyCallListener {
                 backoff = 1000L;
 
                 BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(c.getInputStream(), "UTF-8"));
+                        new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
                 String line;
-                while (running && gen == generation && topic.equals(activeTopic)
-                        && (line = reader.readLine()) != null) {
-                    if (!running || gen != generation || !topic.equals(activeTopic)) {
+                while (running && gen == generation && (line = reader.readLine()) != null) {
+                    if (!running || gen != generation) {
                         break;
                     }
                     if (!line.startsWith("data:")) {
@@ -145,13 +206,13 @@ final class NtfyCallListener {
                         continue;
                     }
                     try {
-                        handleMessage(app, data, topic, gen);
+                        handleMessage(app, data, gen);
                     } catch (Throwable t) {
                         Log.w(TAG, "Bad ntfy message", t);
                     }
                 }
             } catch (Throwable t) {
-                if (!running || gen != generation || !topic.equals(activeTopic)) {
+                if (!running || gen != generation) {
                     break;
                 }
                 Log.w(TAG, "ntfy stream disconnected: " + t.getMessage());
@@ -164,7 +225,7 @@ final class NtfyCallListener {
                 }
             }
 
-            if (!running || gen != generation || !topic.equals(activeTopic)) {
+            if (!running || gen != generation) {
                 break;
             }
             try {
@@ -176,9 +237,9 @@ final class NtfyCallListener {
         }
     }
 
-    private static long since(Context c, String topic) {
+    private static long since(Context c) {
         long last = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getLong(KEY_LAST_PREFIX + topic, 0L);
+                .getLong(KEY_LAST_PREFIX + activeRoomKey, 0L);
         long now = System.currentTimeMillis() / 1000L;
         long since = now - 120L;
         if (last > 0L) {
@@ -193,14 +254,14 @@ final class NtfyCallListener {
         return since;
     }
 
-    private static void saveLast(Context c, String topic, long time) {
+    private static void saveLast(Context c, long time) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
-                .putLong(KEY_LAST_PREFIX + topic, time)
+                .putLong(KEY_LAST_PREFIX + activeRoomKey, time)
                 .apply();
     }
 
-    private static void handleMessage(Context app, String data, String topic, long gen)
+    private static void handleMessage(Context app, String data, long gen)
             throws Exception {
         JSONObject o = new JSONObject(data);
         if (!"message".equals(o.optString("event", "message"))) {
@@ -226,22 +287,33 @@ final class NtfyCallListener {
 
         long time = o.optLong("time", 0L);
         if (time > 0L) {
-            saveLast(app, topic, time);
+            saveLast(app, time);
+            if (System.currentTimeMillis() / 1000L - time > STALE_MS / 1000L) {
+                return;
+            }
         }
-        if (time > 0L && System.currentTimeMillis() / 1000L - time > STALE_MS / 1000L) {
+
+        if (!running || gen != generation) {
             return;
         }
 
-        // A stop/restart or role change may have happened while this message
-        // was being parsed. Do not ring for a stale listener generation.
-        if (!running || gen != generation || !topic.equals(activeTopic)) {
+        // Ignore a notification this device sent itself.
+        String msgDeviceId = o.optString("deviceId", "");
+        if (!msgDeviceId.isEmpty() && msgDeviceId.equals(activeDeviceId)) {
             return;
         }
 
-        // The WebView is still alive, so the web app is already handling this
-        // call (and may be ringing in the background). Do not duplicate it.
+        // The role this call is targeting (the callee's expected role).
+        String targetRole = o.optString("targetRole", "");
+
+        // If the WebView is alive the web app handles calls targeted at its own
+        // role (it is subscribed to that topic via web push). Only ring when
+        // the call targets the OTHER role — in that case the web app is not
+        // subscribed and would otherwise miss the call entirely.
         if (MainActivity.hasLiveWebView()) {
-            return;
+            if (targetRole.isEmpty() || targetRole.equals(activeRole)) {
+                return;
+            }
         }
 
         String title = o.optString("title", "").trim();

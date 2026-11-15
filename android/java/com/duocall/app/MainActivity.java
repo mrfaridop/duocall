@@ -312,8 +312,18 @@ public class MainActivity extends Activity {
         requestRuntimePermissions();
         maybeAskBatteryExemption();
 
+        String loadUrl = APP_URL;
+        String nativeUrl = getIntent().getStringExtra(EXTRA_NATIVE_URL);
+        if (nativeUrl != null && isAllowedAppUrl(nativeUrl)) {
+            loadUrl = nativeUrl;
+            // Remove so handleNativeAction does not process it again.
+            getIntent().removeExtra(EXTRA_NATIVE_URL);
+        } else if (nativeUrl != null) {
+            // Disallowed native URL: ignore it entirely.
+            getIntent().removeExtra(EXTRA_NATIVE_URL);
+        }
         if (savedInstanceState == null) {
-            webView.loadUrl(APP_URL);
+            webView.loadUrl(loadUrl);
         } else {
             webView.restoreState(savedInstanceState);
         }
@@ -359,6 +369,21 @@ public class MainActivity extends Activity {
         }
         runJsWhenReady("window.DuoCallNativeNotificationClick && window.DuoCallNativeNotificationClick("
                 + JSONObject.quote(url) + ")");
+    }
+
+    /** Only allow HTTPS URLs on the DuoCall domain for cold-start loading. */
+    private boolean isAllowedAppUrl(String url) {
+        try {
+            Uri uri = Uri.parse(url);
+            if (!"https".equals(uri.getScheme())) {
+                return false;
+            }
+            String host = uri.getHost();
+            return "private-duocall.vercel.app".equals(host)
+                    || (host != null && host.endsWith(".private-duocall.vercel.app"));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void runJsWhenReady(String js) {
@@ -997,8 +1022,33 @@ public class MainActivity extends Activity {
                 return;
             }
             try {
-                NtfyCallListener.setTopic(MainActivity.this, value);
+                // Legacy path: restart the listener with the stored context.
                 NtfyCallListener.start(MainActivity.this);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /**
+         * Give the native listener the current room + role + device id. The
+         * listener subscribes to BOTH role topics so a call arrives even when
+         * both phones selected the same role. Called on load and after
+         * role/room changes.
+         */
+        @JavascriptInterface
+        public void setPushContext(final String roomKey, final String role, final String deviceId) {
+            if (roomKey == null || role == null) {
+                return;
+            }
+            final String rk = roomKey.trim();
+            final String rl = role.trim();
+            if (rk.isEmpty()
+                    || (!"user1".equals(rl) && !"user2".equals(rl))) {
+                return;
+            }
+            final String did = deviceId == null ? "" : deviceId.trim();
+            try {
+                NtfyCallListener.setContext(MainActivity.this, rk, rl, did);
+                NtfyCallListener.start(MainActivity.this, rk, rl, did);
             } catch (Throwable ignored) {
             }
         }
