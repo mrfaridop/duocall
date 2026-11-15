@@ -24,10 +24,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Sends a Telegram message when the DuoCall APK comes online (process starts)
- * and when the user fully closes it (task removed / Back-exit).
+ * Sends a Telegram message when the DuoCall APK comes online (process/service
+ * starts). Going to Home / PiP / Recents / Back is NOT offline: the app stays
+ * active. There is no notification Stop action; onExited() is kept for a
+ * possible explicit in-app stop path later.
  *
- * Going to Home / PiP is NOT offline: music and calls are still running there.
  * Bot token and optional chat id are injected at build time (TelegramConfig).
  * When no chat id is configured the latest private chat from getUpdates is
  * discovered automatically, so messaging the bot once (/start) is enough.

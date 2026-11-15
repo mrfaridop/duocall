@@ -31,26 +31,16 @@ public class KeepAliveJobService extends JobService {
         }
     }
 
-    static void cancel(Context ctx) {
-        try {
-            JobScheduler js = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-            if (js != null) js.cancel(JOB_ID);
-        } catch (Throwable ignored) {
-        }
-    }
-
     @Override
     public boolean onStartJob(JobParameters params) {
-        if (!PresenceService.isStopped(this)) {
-            PresenceService.start(this);
-            schedule(this);
-        }
+        PresenceService.start(this);
+        schedule(this);
         jobFinished(params, false);
         return false;
     }
 
     @Override
     public boolean onStopJob(JobParameters params) {
-        return !PresenceService.isStopped(this);
+        return true;
     }
 }

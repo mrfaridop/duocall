@@ -1,9 +1,9 @@
-const CACHE_NAME = 'duocall-v98-minimalnotif';
+const CACHE_NAME = 'duocall-v99-noaction';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
-  './app.js?v=98',
+  './app.js?v=99',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
   './pip-mode.js?v=2',

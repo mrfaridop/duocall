@@ -23,7 +23,6 @@ public class BootReceiver extends BroadcastReceiver {
             return;
         }
         Context app = context.getApplicationContext();
-        if (PresenceService.isStopped(app)) return;
         KeepAliveJobService.schedule(app);
         PresenceService.start(app);
     }

@@ -56,13 +56,6 @@ public class MainActivity extends Activity {
     private String pendingJs = null;
     private boolean musicActive = false;
 
-    private final BroadcastReceiver stopUiReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            finishAndRemoveTask();
-        }
-    };
-
     private AudioManager audioManager;
     private BluetoothAdapter bluetoothAdapter;
     private Handler audioHandler;
@@ -279,21 +272,11 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new NativeBridge(), "DuoCallNative");
         setContentView(webView);
 
-        try {
-            IntentFilter stopFilter = new IntentFilter(PresenceActionReceiver.ACTION_STOP_UI);
-            if (Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(stopUiReceiver, stopFilter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(stopUiReceiver, stopFilter);
-            }
-        } catch (Throwable ignored) {
-        }
-
         sWebView = webView;
         Notifications.ensureChannels(this);
         try {
             TelegramStatus.onStarted(this);
-            PresenceService.startFromApp(this);
+            PresenceService.start(this);
             KeepAliveJobService.schedule(this);
             SimCallStatus.init(this);
             SimCallStatus.checkRecent(this);
@@ -1017,8 +1000,7 @@ public class MainActivity extends Activity {
         long now = System.currentTimeMillis();
         if (now - lastBackPress < 2000) {
             // Keep the activity (and WebView) alive in the background so web
-            // calls can still ring. Use the ongoing notification's Stop action
-            // for a real stop.
+            // calls can still ring. Use Settings > Force stop for a real stop.
             moveTaskToBack(true);
         } else {
             lastBackPress = now;
@@ -1029,10 +1011,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        try {
-            unregisterReceiver(stopUiReceiver);
-        } catch (Throwable ignored) {
-        }
         try {
             stopCallAudio();
         } catch (Throwable ignored) {

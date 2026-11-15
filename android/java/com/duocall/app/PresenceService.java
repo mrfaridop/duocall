@@ -17,19 +17,16 @@ import android.os.IBinder;
  * intentionally NOT stopped when the user swipes the app out of Recents, so
  * SIM call broadcasts and Telegram presence keep working.
  *
- * The user can intentionally stop it from the ongoing notification's "Stop"
- * action; that sends the Telegram offline message and disables auto-restart
- * until the app is opened again.
+ * The notification intentionally has no action buttons; stop the app with
+ * Android Settings > Force stop or uninstall it.
  */
 public class PresenceService extends Service {
 
     public static final String CHANNEL_ID = "duocall_presence_v1";
     private static final int NOTIF_ID = 4713;
-    private static final String KEEPALIVE_PREFS = "duocall_keepalive";
 
     static void start(Context ctx) {
         Context app = ctx.getApplicationContext();
-        if (isStopped(app)) return;
         Intent i = new Intent(app, PresenceService.class);
         try {
             if (Build.VERSION.SDK_INT >= 26) {
@@ -45,29 +42,11 @@ public class PresenceService extends Service {
         }
     }
 
-    /** Called when the user opens the app: clears an intentional stop. */
-    static void startFromApp(Context ctx) {
-        Context app = ctx.getApplicationContext();
-        app.getSharedPreferences(KEEPALIVE_PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean("stopped", false).apply();
-        KeepAliveJobService.schedule(app);
-        start(app);
-    }
-
-    static boolean isStopped(Context ctx) {
-        try {
-            return ctx.getSharedPreferences(KEEPALIVE_PREFS, Context.MODE_PRIVATE)
-                    .getBoolean("stopped", false);
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
     @Override
     public void onCreate() {
         super.onCreate();
         Notifications.ensureChannels(this);
-        if (!isStopped(this)) KeepAliveJobService.schedule(this);
+        KeepAliveJobService.schedule(this);
         try {
             TelegramStatus.onStarted(this);
         } catch (Throwable ignored) {
@@ -94,7 +73,7 @@ public class PresenceService extends Service {
             } catch (Throwable ignored) {
             }
         }
-        if (!isStopped(this)) KeepAliveJobService.schedule(this);
+        KeepAliveJobService.schedule(this);
         return START_STICKY;
     }
 
@@ -107,7 +86,7 @@ public class PresenceService extends Service {
             CallStatus.onCallEnded(this);
         } catch (Throwable ignored) {
         }
-        if (!isStopped(this)) KeepAliveJobService.schedule(this);
+        KeepAliveJobService.schedule(this);
         super.onTaskRemoved(rootIntent);
     }
 
@@ -128,10 +107,6 @@ public class PresenceService extends Service {
         }
         PendingIntent openPi = PendingIntent.getActivity(this, 40, open, piFlags);
 
-        Intent stop = new Intent(this, PresenceActionReceiver.class);
-        stop.setAction(PresenceActionReceiver.ACTION_STOP);
-        PendingIntent stopPi = PendingIntent.getBroadcast(this, 41, stop, piFlags);
-
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             b = new Notification.Builder(this, CHANNEL_ID);
@@ -142,9 +117,7 @@ public class PresenceService extends Service {
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
                 .setOngoing(true)
                 .setShowWhen(false)
-                .setContentIntent(openPi)
-                .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi).build());
+                .setContentIntent(openPi);
         return b.build();
     }
 

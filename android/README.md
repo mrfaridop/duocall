@@ -53,20 +53,21 @@ DuoCall is designed to stay active in the background:
   Xiaomi/MIUI also enable **Autostart** and set battery saver to **No
   restrictions**; otherwise MIUI can still kill any background app.
 - A permanent low-importance notification ("DuoCall active") keeps the service
-  in the foreground. Its **Stop** action intentionally stops the service and
-  sends the Telegram offline message. Opening the app again resumes it.
+  in the foreground. It has no action buttons; tapping it opens the app.
 
 **Force-stop from Android Settings cannot be survived by any normal app.** After
 a Settings force-stop Android blocks broadcasts and jobs until the app is opened
 again, so the service cannot restart itself and no offline message can be sent.
-Use the notification **Stop** action (or simply leave it running) instead.
+The app is designed to be left running; to stop it, use Settings > Force stop or
+uninstall it.
 
 ## Telegram online/offline status
 
 Native-only (no web code involved):
 
 - App process / background service starts → `🟢 DuoCall: <device model> is online`.
-- The **Stop** action on the ongoing notification → `🔴 DuoCall: <device model> is offline`.
+- There is no notification action to send offline. A Settings force-stop or
+  uninstall cannot send an offline message either.
 - Home / PiP / Recents swipe / Back-exit does **not** send offline: the app and
   its SIM call alerts stay active.
 
@@ -138,11 +139,10 @@ background phone-state receiver or kill the service.
 - `java/com/duocall/app/CallService.java` – foreground service (mic type), notification,
   partial wake lock (6h safety timeout), End-call action.
 - `java/com/duocall/app/PresenceService.java` – always-on foreground service
-  (`specialUse` type), persistent "DuoCall active" notification, Stop action.
+  (`specialUse` type), persistent "DuoCall active" notification (no actions).
 - `java/com/duocall/app/BootReceiver.java` – restarts the service after reboot /
   app update.
 - `java/com/duocall/app/KeepAliveJobService.java` – 15-minute persisted watchdog.
-- `java/com/duocall/app/PresenceActionReceiver.java` – notification Stop action.
 - `java/com/duocall/app/MusicService.java` – foreground service (mediaPlayback type),
   notification with Pause, partial wake lock (12h safety timeout).
 - `java/com/duocall/app/Notifications.java` – channels + incoming-call notification
@@ -217,8 +217,9 @@ Download URL: https://private-duocall.vercel.app/DuoCall.apk
    active** notification confirms the background service is running. On
    Xiaomi/MIUI also enable **Autostart**, set battery saver to **No
    restrictions**, and lock DuoCall in Recents.
-5. Do not use **Force stop** in Settings if you want the app to stay online;
-   use the notification's **Stop** action for an intentional stop.
+5. Do not use **Force stop** in Settings if you want the app to stay online.
+   To stop it, use Settings > Force stop or uninstall it; no offline message is
+   sent.
 6. Start a call: a "DuoCall call active" notification appears.
 7. Screen off for 2-3 minutes, then check the other side still hears you.
 8. Play YouTube/radio, turn the screen off: a "DuoCall music" notification appears
