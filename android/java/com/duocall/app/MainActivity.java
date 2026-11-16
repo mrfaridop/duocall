@@ -224,6 +224,24 @@ public class MainActivity extends Activity {
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
+        // Keep the renderer at foreground priority. When WebView runs in its own
+        // sandboxed process, a lowered renderer priority shows up as scroll lag
+        // in every screen while Chrome (a foreground process) stays smooth.
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                webView.setRendererPriorityPolicy(
+                        WebView.RENDERER_PRIORITY_IMPORTANT, false);
+            } catch (Throwable ignored) {
+            }
+        }
+        // Opaque colours so the window never has to blend the WebView surface
+        // with a translucent/white background on every frame.
+        webView.setBackgroundColor(0xFF0B141A);
+        try {
+            getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(0xFF0B141A));
+        } catch (Throwable ignored) {
+        }
 
         webView.setWebViewClient(new WebViewClient() {
             @Override

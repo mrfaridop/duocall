@@ -11049,3 +11049,64 @@ setupResilienceUi();
     } catch (e) {}
   });
 })();
+
+/* ===== Frame-time meter (Settings -> Show FPS) =====
+   Real numbers instead of guesswork. While the APK scrolls this shows fps,
+   the worst frame in the last second and how many frames were dropped:
+   low fps => render bound; steady fps but still laggy => the scroller itself
+   is being moved on the main thread. */
+(function () {
+  var badge = document.getElementById("dcFps");
+  var btn = document.getElementById("fpsBtn");
+  var KEY = "duocall_show_fps";
+  var on = false;
+  try {
+    on = localStorage.getItem(KEY) === "1";
+  } catch (e) {}
+  var frames = 0, jank = 0, worst = 0, last = 0, startedAt = 0;
+  var paint = function () {
+    if (badge) badge.classList.toggle("hidden", !on);
+    if (btn) {
+      btn.innerHTML =
+        '<i class="fa-solid fa-gauge mr-1"></i> Show FPS: ' + (on ? "ON" : "OFF");
+    }
+  };
+  paint();
+  if (btn) {
+    btn.addEventListener("click", function () {
+      on = !on;
+      try {
+        localStorage.setItem(KEY, on ? "1" : "0");
+      } catch (e) {}
+      last = 0;
+      startedAt = 0;
+      frames = jank = worst = 0;
+      paint();
+    });
+  }
+  var loop = function (now) {
+    requestAnimationFrame(loop);
+    if (!on) return;
+    if (!last) {
+      last = startedAt = now;
+      return;
+    }
+    var dt = now - last;
+    last = now;
+    frames++;
+    if (dt > 33.4) jank++;
+    if (dt > worst) worst = dt;
+    if (now - startedAt >= 1000) {
+      if (badge) {
+        badge.textContent =
+          Math.round((frames * 1000) / (now - startedAt)) + " fps · worst " +
+          Math.round(worst) + "ms · jank " + jank;
+      }
+      frames = 0;
+      jank = 0;
+      worst = 0;
+      startedAt = now;
+    }
+  };
+  requestAnimationFrame(loop);
+})();

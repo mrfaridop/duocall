@@ -780,7 +780,7 @@
           <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
           <p id="apkVersionLine" class="text-[10px] text-gray-500 text-center font-mono leading-snug"></p>
           <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
-            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.18)
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.19)
           </a>
           <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
           <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
@@ -791,6 +791,9 @@
           </button>
           <button id="liteModeBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-amber-400 font-medium border border-zinc-700">
             <i class="fa-solid fa-gauge-high mr-1"></i> Lite mode (fast scroll): OFF
+          </button>
+          <button id="fpsBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-gauge mr-1"></i> Show FPS: OFF
           </button>
           <button id="openCameraTestBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
             <i class="fa-solid fa-camera mr-1"></i> Test Camera &amp; Quality
@@ -1302,9 +1305,12 @@
     })();
   </script>
 
+  <!-- Frame-time readout, enabled from Settings → Show FPS -->
+  <div id="dcFps" class="hidden fixed top-2 right-2 z-[80] px-2 py-1 rounded-lg bg-black/85 border border-white/15 text-[10px] font-mono text-emerald-300 leading-tight pointer-events-none"></div>
+
   <!-- SCRIPT LOGIC -->
   <script src="camera-extras.js?v=2" defer></script>
-  <script src="app.js?v=107" defer></script>
+  <script src="app.js?v=108" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
 </body>
