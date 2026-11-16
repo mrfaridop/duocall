@@ -315,6 +315,10 @@ const p2pStatusDot = document.getElementById("p2pStatusDot"),
   saveSetupBtn = document.getElementById("saveSetupBtn"),
   shareLinkBtn = document.getElementById("shareLinkBtn"),
   btnSimulateIncoming = document.getElementById("btnSimulateIncoming"),
+  btnTestNativeRing = document.getElementById("btnTestNativeRing"),
+  btnBackgroundFix = document.getElementById("btnBackgroundFix"),
+  bgStatusLine = document.getElementById("bgStatusLine"),
+  pushDiagLine = document.getElementById("pushDiagLine"),
   enableNotificationsBtn = document.getElementById("enableNotificationsBtn"),
   notificationStatus = document.getElementById("notificationStatus"),
   installAppBtn = document.getElementById("installAppBtn"),
@@ -812,6 +816,18 @@ async function syncPushSubscription() {
     );
   }
 }
+var pushedCallIds = Object.create(null);
+function rememberPushedCall(callId) {
+  if (!callId) return;
+  pushedCallIds[callId] = Date.now();
+  var ids = Object.keys(pushedCallIds);
+  if (ids.length > 20) {
+    ids
+      .sort(function (a, b) { return pushedCallIds[a] - pushedCallIds[b]; })
+      .slice(0, ids.length - 20)
+      .forEach(function (k) { delete pushedCallIds[k]; });
+  }
+}
 async function notifyRemoteCall(e, t) {
   if (!navigator.onLine || "function" != typeof fetch) return !1;
   let a = null;
@@ -827,12 +843,14 @@ async function notifyRemoteCall(e, t) {
       r = new AbortController(),
       d = getDeviceId();
     a = setTimeout(() => r.abort(), 4e3);
-    return (
+    const ok = (
       await fetch(`${PUSH_RELAY}/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           topic: n,
+          kind: "call",
+          callId: e,
           title: t ? "Incoming video call" : "Incoming voice call",
           message: `${o} is calling you on DuoCall`,
           priority: 5,
@@ -845,11 +863,54 @@ async function notifyRemoteCall(e, t) {
         signal: r.signal,
       })
     ).ok;
+    if (ok) rememberPushedCall(e);
+    return ok;
   } catch (e) {
     return (console.warn("Call notification push failed:", e), !1);
   } finally {
     a && clearTimeout(a);
   }
+}
+/**
+ * Tells the callee that this call is over. Without it a callee whose WebView
+ * was destroyed keeps ringing for up to a minute after the caller already
+ * gave up, and every retry adds another notification.
+ */
+function notifyRemoteCancel(callId) {
+  try {
+    if (!callId || !pushedCallIds[callId]) return;
+    delete pushedCallIds[callId];
+    if (!navigator.onLine || "function" != typeof fetch) return;
+    const i = "user1" === config.myRole ? "user2" : "user1",
+      d = getDeviceId();
+    getPushTopic(i)
+      .then(function (topic) {
+        if (!topic) return;
+        const ctl = new AbortController();
+        const timer = setTimeout(function () {
+          try { ctl.abort(); } catch (e) {}
+        }, 2500);
+        fetch(`${PUSH_RELAY}/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            topic: topic,
+            kind: "cancel",
+            callId: callId,
+            title: "Call ended",
+            message: "DuoCall call ended",
+            priority: 1,
+            deviceId: d,
+            targetRole: i,
+            room: config.roomKey,
+          }),
+          signal: ctl.signal,
+        })
+          .catch(function () {})
+          .then(function () { clearTimeout(timer); });
+      })
+      .catch(function () {});
+  } catch (e) {}
 }
 async function handleServiceWorkerMessage(e) {
   const t = e.data;
@@ -3450,6 +3511,18 @@ async function startCall(e = !1) {
     const pushSent = await notifyRemoteCall(t, e);
     if (currentCall || peer !== a || !peerReady || activeCallId !== t)
       throw new Error("Call state changed while sending notification");
+    // Presence says the friend is offline. A control connection that still
+    // looks open is stale, and peer.call() would then die after a few seconds
+    // with an ICE error instead of waiting for the friend to come online.
+    if (!partnerOnline && c) {
+      try {
+        c.close();
+      } catch (err) {}
+      if (controlConn === c) controlConn = null;
+      c = null;
+    }
+    if (!c && pushSent)
+      showToast("Friend offline — notification bhej di, 30s intezaar...");
     if (!c || !c.open) {
       c = await waitForTargetOnline(
         i,
@@ -4717,6 +4790,7 @@ function endCall(e = !1, t = "", a = {}) {
           : "Cancelled"),
   ),
     n && ((lastCallId = n), (lastCallEndedLocally = i)),
+    n && notifyRemoteCancel(n),
     i &&
       (currentCall || activeCallId) &&
       sendControl({
@@ -9457,6 +9531,32 @@ function resumeAudioContexts() {
         playRingtone(),
         showIncomingNotification());
   }),
+
+  btnTestNativeRing &&
+    btnTestNativeRing.addEventListener("click", () => {
+      const duo = window.DuoCallNative;
+      if (!duo || typeof duo.testRing !== "function") return;
+      if (btnTestNativeRing.classList.contains("ringing")) {
+        duo.stopRing();
+        btnTestNativeRing.classList.remove("ringing");
+        btnTestNativeRing.innerHTML =
+          '<i class="fa-solid fa-phone mr-1"></i> Test Background Ring (native)';
+      } else {
+        duo.testRing();
+        btnTestNativeRing.classList.add("ringing");
+        btnTestNativeRing.innerHTML =
+          '<i class="fa-solid fa-stop-circle mr-1"></i> Stop Test Ring';
+      }
+    }),
+
+  btnBackgroundFix &&
+    btnBackgroundFix.addEventListener("click", () => {
+      const duo = window.DuoCallNative;
+      if (duo && typeof duo.openBackgroundSettings === "function")
+        duo.openBackgroundSettings();
+      else showToast("APK me ye button nahi — browser se test karo");
+    }),
+
   window.addEventListener("load", () => {
     (checkUrlParams(),
       loadMusicState(),
@@ -10813,6 +10913,18 @@ function setupDebugUi() {
 installDebugHooks();
 setupMediaUi();
 setupDebugUi();
+
+function updatePushDiag() {
+  const duo = window.DuoCallNative;
+  if (!duo || typeof duo.pushDiag !== "function") return;
+  if (pushDiagLine)
+    pushDiagLine.innerHTML = "Push: " + duo.pushDiag();
+  if (bgStatusLine)
+    bgStatusLine.innerHTML =
+      "Background: " + (typeof duo.bgState === "function" ? duo.bgState() : "—");
+}
+setInterval(updatePushDiag, 2000);
+updatePushDiag();
 
 /* ================= Connection resilience: auto role + presence retry (v70) ================= */
 var roleRecoveryTimer = null,

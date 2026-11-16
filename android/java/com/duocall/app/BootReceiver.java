@@ -24,6 +24,7 @@ public class BootReceiver extends BroadcastReceiver {
         }
         Context app = context.getApplicationContext();
         KeepAliveJobService.schedule(app);
+        KeepAliveAlarm.schedule(app);
         PresenceService.start(app);
     }
 }

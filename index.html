@@ -780,7 +780,7 @@
           <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
           <p id="apkVersionLine" class="text-[10px] text-gray-500 text-center font-mono leading-snug"></p>
           <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
-            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.23)
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.24)
           </a>
           <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
           <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
@@ -813,6 +813,30 @@
           <button id="btnSimulateIncoming" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
             <i class="fa-solid fa-bell mr-1"></i> Test Incoming WhatsApp Ring Sound
           </button>
+          <button id="btnTestNativeRing" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-fuchsia-400 font-medium border border-zinc-700 mt-1">
+            <i class="fa-solid fa-phone mr-1"></i> Test Background Ring (native)
+          </button>
+        </div>
+
+        <!-- Background watchdog (Boost / Xiaomi RAM cleaner) -->
+        <div class="pt-2 space-y-2 border-t border-zinc-700/60 pt-1">
+          <p class="text-[10px] text-gray-500 text-center uppercase tracking-wider mb-1">
+            Background stays alive even after Boost swipes all apps
+          </p>
+          <button id="btnBackgroundFix" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-shield-halved mr-1"></i> Background fix (MIUI autostart)
+          </button>
+          <p id="bgStatusLine" class="text-[10px] text-gray-400 text-center">Background: checking...</p>
+        </div>
+
+        <!-- Push diagnostics (why a call did / did not ring) -->
+        <div class="pt-2 space-y-2 border-t border-zinc-700/60 pt-1">
+          <p class="text-[10px] text-gray-500 text-center uppercase tracking-wider mb-1">
+            Push / ring diagnostics
+          </p>
+          <p id="pushDiagLine" class="text-[10px] text-gray-400 text-center font-mono break-all">
+            Push: —
+          </p>
         </div>
 
         <button id="saveSetupBtn" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-semibold text-sm transition">

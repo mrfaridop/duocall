@@ -174,6 +174,14 @@ public final class Notifications {
                 .setCategory(Notification.CATEGORY_CALL)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setPriority(Notification.PRIORITY_MAX);
+        // Full-screen incoming like WhatsApp: shows over the lock screen even
+        // when the app is in the background. On Android 14+ this needs
+        // USE_FULL_SCREEN_INTENT; without it the system falls back to a
+        // heads-up notification and CallRinger still rings.
+        try {
+            b.setFullScreenIntent(openPi, true);
+        } catch (Throwable ignored) {
+        }
         if (Build.VERSION.SDK_INT >= 26) {
             b.setTimeoutAfter(60000L);
         }

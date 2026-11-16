@@ -56,6 +56,10 @@ public class MainActivity extends Activity {
     private static volatile WebView sWebView;
     private static volatile boolean sPageLoaded = false;
     private static volatile boolean sTaskRemoved = false;
+    /* True only while the activity is actually in front of the user. The
+       WebView can stay alive in the background (Home button) while its page
+       cannot ring, so the native listener must not treat "alive" as "visible". */
+    private static volatile boolean sUiVisible = false;
     private boolean pageLoaded = false;
     private String pendingJs = null;
     private boolean musicActive = false;
@@ -164,6 +168,15 @@ public class MainActivity extends Activity {
     /** True while the WebView is alive and has a loaded page. */
     static boolean hasLiveWebView() {
         return sWebView != null && sPageLoaded && !sTaskRemoved;
+    }
+
+    /**
+     * True only when the app is in front of the user (or in PiP). In the
+     * background the WebView cannot show its incoming-call UI and cannot use
+     * the Notification API, so the native ntfy listener must ring instead.
+     */
+    static boolean isUiVisible() {
+        return sUiVisible && !sTaskRemoved;
     }
 
     /** Called from PresenceService when the task is swiped out of Recents. */
@@ -361,6 +374,21 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         sTaskRemoved = false;
+        sUiVisible = true;
+    }
+
+    @Override
+    protected void onPause() {
+        // PiP keeps the page visible and able to ring; every other pause
+        // (Home, app switch, screen off) hands ringing over to the native
+        // listener.
+        boolean pip = false;
+        try {
+            pip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode();
+        } catch (Throwable ignored) {
+        }
+        sUiVisible = pip;
+        super.onPause();
     }
 
     private void handleNativeAction(Intent intent) {
@@ -1263,6 +1291,91 @@ public class MainActivity extends Activity {
                     }
                     try {
                         Notifications.cancelIncoming(MainActivity.this);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        /** Rings exactly like a real background web call (sound + notification). */
+        @JavascriptInterface
+        public void testRing() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Notifications.showBackgroundIncoming(MainActivity.this,
+                                "Test incoming call",
+                                "DuoCall test ring — awaz aur notification dono aani chahiye",
+                                null);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopRing() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Notifications.cancelBackgroundIncoming(MainActivity.this);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        /** Live background-push state, so ringing problems are never guessed. */
+        @JavascriptInterface
+        public String pushDiag() {
+            try {
+                return NtfyCallListener.debugState(MainActivity.this);
+            } catch (Throwable t) {
+                return "diag error: " + t;
+            }
+        }
+
+        /** Is PresenceService still alive in this process? */
+        @JavascriptInterface
+        public String bgState() {
+            return Boolean.toString(PresenceService.isRunning());
+        }
+
+        /**
+         * Opens the OEM screens that decide whether the background service
+         * survives a "Boost": MIUI autostart first, app details as fallback.
+         */
+        @JavascriptInterface
+        public void openBackgroundSettings() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    boolean opened = false;
+                    try {
+                        Intent i = new Intent();
+                        i.setComponent(new android.content.ComponentName(
+                                "com.miui.securitycenter",
+                                "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                        opened = true;
+                    } catch (Throwable ignored) {
+                    }
+                    if (opened) return;
+                    try {
+                        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                        return;
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
                     } catch (Throwable ignored) {
                     }
                 }

@@ -52,11 +52,17 @@ public class PresenceService extends Service {
         }
     }
 
+    /** Live state for JS diagnostics: is the service still running in this process? */
+    static boolean isRunning() {
+        return sRunning;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         Notifications.ensureChannels(this);
         KeepAliveJobService.schedule(this);
+        KeepAliveAlarm.schedule(this);
         try {
             TelegramStatus.onStarted(this);
         } catch (Throwable ignored) {
@@ -106,6 +112,7 @@ public class PresenceService extends Service {
         } catch (Throwable ignored) {
         }
         KeepAliveJobService.schedule(this);
+        KeepAliveAlarm.schedule(this, KeepAliveAlarm.QUICK_MS);
         super.onTaskRemoved(rootIntent);
     }
 
@@ -119,6 +126,12 @@ public class PresenceService extends Service {
         }
         try {
             CallRinger.stop();
+        } catch (Throwable ignored) {
+        }
+        // If an OEM cleaner killed us, come back in a few seconds instead of
+        // waiting for the 15-minute watchdog.
+        try {
+            KeepAliveAlarm.schedule(this, KeepAliveAlarm.QUICK_MS);
         } catch (Throwable ignored) {
         }
         super.onDestroy();

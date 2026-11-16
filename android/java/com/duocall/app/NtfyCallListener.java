@@ -41,7 +41,7 @@ final class NtfyCallListener {
     private static final String KEY_ROLE = "role";
     private static final String KEY_DEVICE_ID = "device_id";
     private static final String KEY_LAST_PREFIX = "last_time_";
-    private static final long STALE_MS = 90000L;
+    private static final long STALE_MS = 45000L;
     private static final int READ_TIMEOUT_MS = 60000;
     private static final int MAX_SEEN = 40;
 
@@ -51,6 +51,14 @@ final class NtfyCallListener {
     private static Thread worker;
     private static volatile boolean running;
     private static volatile long generation;
+
+    /* Call currently ringing natively (for cancel + duplicate suppression). */
+    private static volatile String ringingCallId = "";
+    private static volatile String lastRungCallId = "";
+    /* Diagnostics: never guess why a call did not ring. */
+    private static volatile long lastConnectAt = 0L;
+    private static volatile long lastMsgAt = 0L;
+    private static volatile String lastDecision = "idle";
 
     private static volatile String activeRoomKey = "";
     private static volatile String activeRole = "";
@@ -190,6 +198,7 @@ final class NtfyCallListener {
                     throw new IOException("ntfy HTTP " + code);
                 }
                 backoff = 1000L;
+                lastConnectAt = System.currentTimeMillis();
 
                 BufferedReader reader = new BufferedReader(
                         new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
@@ -241,7 +250,9 @@ final class NtfyCallListener {
         long last = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getLong(KEY_LAST_PREFIX + activeRoomKey, 0L);
         long now = System.currentTimeMillis() / 1000L;
-        long since = now - 120L;
+        // Never replay more than a few seconds on a fresh connection: ntfy
+        // replays everything since that time, and old pushes would ring again.
+        long since = now - 5L;
         if (last > 0L) {
             long candidate = last + 1L;
             if (candidate > since) {
@@ -270,7 +281,8 @@ final class NtfyCallListener {
 
         String id = o.optString("id", "");
         if (id.isEmpty()) {
-            id = o.optString("time", "") + "|" + o.optString("message", "");
+            id = o.optString("time", "") + "|" + o.optString("message", "") + "|"
+                    + o.optString("callId", "");
         }
         synchronized (seen) {
             if (!seen.add(id)) {
@@ -285,10 +297,13 @@ final class NtfyCallListener {
             }
         }
 
+        lastMsgAt = System.currentTimeMillis();
+
         long time = o.optLong("time", 0L);
         if (time > 0L) {
             saveLast(app, time);
             if (System.currentTimeMillis() / 1000L - time > STALE_MS / 1000L) {
+                lastDecision = "stale";
                 return;
             }
         }
@@ -297,21 +312,48 @@ final class NtfyCallListener {
             return;
         }
 
+        String kind = o.optString("kind", "call");
+        String callId = o.optString("callId", "");
+
+        // The caller gave up (offline friend, no answer, cancel). Stop ringing
+        // immediately instead of waiting for the 60s ringer timeout.
+        if ("cancel".equals(kind)) {
+            String ringing = ringingCallId;
+            lastDecision = "cancel " + (callId.isEmpty() ? "?" : callId);
+            if (callId.isEmpty() || ringing.isEmpty() || callId.equals(ringing)) {
+                ringingCallId = "";
+                lastRungCallId = "";
+                try {
+                    Notifications.cancelBackgroundIncoming(app);
+                } catch (Throwable ignored) {
+                }
+            }
+            return;
+        }
+
+        // One ring per call: ntfy can replay a message after a reconnect, and
+        // a second notification for a call that already ended is confusing.
+        if (!callId.isEmpty() && callId.equals(lastRungCallId)) {
+            lastDecision = "dup " + callId;
+            return;
+        }
+
         // Ignore a notification this device sent itself.
         String msgDeviceId = o.optString("deviceId", "");
         if (!msgDeviceId.isEmpty() && msgDeviceId.equals(activeDeviceId)) {
+            lastDecision = "self";
             return;
         }
 
         // The role this call is targeting (the callee's expected role).
         String targetRole = o.optString("targetRole", "");
 
-        // If the WebView is alive the web app handles calls targeted at its own
-        // role (it is subscribed to that topic via web push). Only ring when
-        // the call targets the OTHER role — in that case the web app is not
-        // subscribed and would otherwise miss the call entirely.
-        if (MainActivity.hasLiveWebView()) {
+        // Only defer to the web app when the page is actually in front of the
+        // user. In the background the WebView cannot show its incoming-call UI
+        // and the Notification API does not exist, so we must ring natively.
+        if (MainActivity.isUiVisible()) {
             if (targetRole.isEmpty() || targetRole.equals(activeRole)) {
+                lastDecision = "ui visible, page handles it";
                 return;
             }
         }
@@ -325,6 +367,29 @@ final class NtfyCallListener {
         if (message.isEmpty()) {
             message = "You have an incoming call";
         }
+        lastRungCallId = callId;
+        ringingCallId = callId;
+        lastDecision = "ring " + (callId.isEmpty() ? "" : callId);
         Notifications.showBackgroundIncoming(app, title, message, click);
+    }
+
+    /** One-line live state for Settings -> push diagnostics. */
+    static String debugState(Context c) {
+        long now = System.currentTimeMillis();
+        return "listener " + (running ? "ON" : "OFF")
+                + " · topics " + activeTopics.length
+                + " · role " + (activeRole.isEmpty() ? "?" : activeRole)
+                + " · ui " + (MainActivity.isUiVisible() ? "visible" : "background")
+                + " · sse " + ago(now, lastConnectAt)
+                + " · msg " + ago(now, lastMsgAt)
+                + " · " + lastDecision;
+    }
+
+    private static String ago(long now, long then) {
+        if (then <= 0L) {
+            return "never";
+        }
+        long s = Math.max(0L, (now - then) / 1000L);
+        return s < 60L ? s + "s ago" : (s / 60L) + "m ago";
     }
 }
