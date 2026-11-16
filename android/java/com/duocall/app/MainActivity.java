@@ -70,6 +70,11 @@ public class MainActivity extends Activity {
     private long sProbeStart = 0;
     private int sProbeCount = 0;
 
+    /* Main-thread watchdog state (see startMainWatchdog). */
+    private volatile String sMainWatch = "";
+    private volatile int sPingWorst = 0;
+    private volatile boolean sWatchRunning = false;
+
     private final android.view.Choreographer.FrameCallback probeCallback =
             new android.view.Choreographer.FrameCallback() {
                 @Override
@@ -342,6 +347,8 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new NativeBridge(), "DuoCallNative");
         setContentView(webView);
+
+        forceMaxRefreshRate();
 
         sWebView = webView;
         Notifications.ensureChannels(this);
@@ -790,6 +797,103 @@ public class MainActivity extends Activity {
         }, 7000L);
     }
 
+    /**
+     * Ask the display for its fastest mode.
+     *
+     * On LTPO/adaptive panels the system keeps an app on a low refresh rate
+     * when it does not declare a preference. A window stuck at 4-10Hz makes
+     * every scroll look broken even though the WebView and the page are fine,
+     * so the app pins the window to the highest refresh rate the panel offers.
+     */
+    private void forceMaxRefreshRate() {
+        try {
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            float best = 0f;
+            int bestId = 0;
+            if (Build.VERSION.SDK_INT >= 23) {
+                for (android.view.Display.Mode m : d.getSupportedModes()) {
+                    if (m.getRefreshRate() > best) {
+                        best = m.getRefreshRate();
+                        bestId = m.getModeId();
+                    }
+                }
+            }
+            if (best <= 0f) best = d.getRefreshRate();
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            if (bestId != 0) lp.preferredDisplayModeId = bestId;
+            if (best > 0f) lp.preferredRefreshRate = best;
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {
+        }
+        // Android 15+ per-view frame rate hint (reflection: may not exist on
+        // the compile SDK this project is built with).
+        try {
+            java.lang.reflect.Method m =
+                    View.class.getMethod("setRequestedFrameRate", float.class);
+            m.invoke(webView, 120f);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Samples the main thread: posts a no-op and, when it takes more than
+     * 100ms to run, stores the stack of whatever the main thread is stuck in.
+     * This is the only way to name the culprit without adb.
+     */
+    private void startMainWatchdog() {
+        if (sWatchRunning) return;
+        sWatchRunning = true;
+        sMainWatch = "";
+        sPingWorst = 0;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final Thread ui = Looper.getMainLooper().getThread();
+                for (int i = 0; i < 40; i++) {
+                    final long t0 = System.nanoTime();
+                    final java.util.concurrent.CountDownLatch latch =
+                            new java.util.concurrent.CountDownLatch(1);
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            int delay = (int) ((System.nanoTime() - t0) / 1000000L);
+                            if (delay > sPingWorst) sPingWorst = delay;
+                            latch.countDown();
+                        }
+                    });
+                    try {
+                        latch.await(4, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (Throwable ignored) {
+                    }
+                    if (sPingWorst > 100) {
+                        StringBuilder sb = new StringBuilder();
+                        sb.append("main thread blocked ").append(sPingWorst).append("ms\n");
+                        try {
+                            StackTraceElement[] st = ui.getStackTrace();
+                            int n = Math.min(st.length, 18);
+                            for (int j = 0; j < n; j++) {
+                                sb.append("  ").append(st[j]).append("\n");
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        sMainWatch = sb.toString();
+                        break;
+                    }
+                    try {
+                        Thread.sleep(200);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (sMainWatch.length() == 0) {
+                    sMainWatch = "main thread responsive (worst " + sPingWorst + "ms)";
+                }
+                sWatchRunning = false;
+            }
+        }, "dc-main-watchdog");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void startAudioGuard() {
         stopAudioGuard();
         audioGuard = new Runnable() {
@@ -919,6 +1023,21 @@ public class MainActivity extends Activity {
                     }
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void startWatch() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    startMainWatchdog();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String watch() {
+            return sMainWatch.length() == 0 ? "sampling" : sMainWatch;
         }
 
         @JavascriptInterface

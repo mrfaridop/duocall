@@ -11254,6 +11254,7 @@ setupResilienceUi();
     var native = window.DuoCallNative;
     try {
       if (native && native.startProbe) native.startProbe();
+      if (native && native.startWatch) native.startWatch();
     } catch (e) {}
 
     scroller.scrollTop = 0;
@@ -11296,6 +11297,10 @@ setupResilienceUi();
         b.style.display = "none";
         root.classList.remove("dc-bench-bare", "dc-bench-flat");
         var nativeLine = "native vsync: (no bridge)";
+        var watchText = "";
+        try {
+          if (native && native.watch) watchText = String(native.watch());
+        } catch (e) {}
         try {
           if (native && native.probe) {
             var f = String(native.probe()).split("|");
@@ -11320,6 +11325,7 @@ setupResilienceUi();
             "D  plain text at 50%      " + res.d + " fps\n\n" +
             nativeLine + "\n" +
             (res.device ? res.device + "\n" : "") +
+            (watchText ? "\n--- UI thread ---\n" + watchText + "\n" : "") +
             "\nIsi screen ka screenshot bhej dein."
         );
       })
