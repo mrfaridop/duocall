@@ -742,6 +742,7 @@ function syncNativePushTopic() {
       native.setPushContext(room, role, deviceId);
     } catch (e) {}
   }
+  refreshNativePresence();
   // Asynchronous confirmation (matches the web-push topic algorithm exactly).
   (async () => {
     try {
@@ -1336,10 +1337,16 @@ let presenceEnabled = !1,
   presenceAwaitingPong = !1,
   presencePingAt = 0,
   partnerOnline = !1;
+let nativePresenceAvailable = !1,
+  applyingNativePresence = !1;
 function partnerRoleName() {
   return "user1" === config.myRole ? "user2" : "user1";
 }
 function setPartnerOnline(e) {
+  // In the APK the native service tracks presence over ntfy and is the single
+  // source of truth: the PeerJS presence dies whenever the WebView is
+  // backgrounded, which used to flip the partner to "offline" within a second.
+  if (nativePresenceAvailable && !applyingNativePresence) return;
   partnerOnline = !0 === e;
   const t = partnerRoleName();
   partnerStatusText &&
@@ -1357,6 +1364,32 @@ function setPartnerOnline(e) {
           (partnerStatusText.className = "text-[11px] text-gray-500"),
           (partnerStatusText.innerText = t + ": offline · tap retry")));
 }
+function refreshNativePresence() {
+  const t = window.DuoCallNative;
+  let available = !1;
+  if (t && "function" == typeof t.hasNativePresence) {
+    try {
+      available = !!t.hasNativePresence();
+    } catch (e) {
+      available = !1;
+    }
+  }
+  nativePresenceAvailable = available;
+  if (!available) return;
+  try {
+    if ("function" == typeof t.isPartnerOnlineNative) {
+      applyingNativePresence = !0;
+      setPartnerOnline(!!t.isPartnerOnlineNative());
+    }
+  } catch (e) {
+  } finally {
+    applyingNativePresence = !1;
+  }
+}
+window.DuoCallNativePresence = function (e) {
+  applyingNativePresence = !0;
+  try { setPartnerOnline(!!e); } catch (t) {} finally { applyingNativePresence = !1; }
+};
 function hasOpenPresenceConn() {
   for (const e of presenceConns) if (e && e.open) return !0;
   return !1;
@@ -10669,6 +10702,7 @@ async function debugCollect() {
       destroyed: peer && peer.destroyed ? "yes" : "no",
       socket: peer ? (peer.open ? "open" : peer.disconnected ? "disconnected" : "connecting") : "none",
       presence: !1 === presenceEnabled ? "off" : partnerOnline ? "online" : hasOpenPresenceConn() ? "connected" : "searching",
+      presenceSource: nativePresenceAvailable ? "native" : "web",
       presenceRetrySec: Math.round((Number(presenceRetryMs) || 0) / 1e3),
       chatConns: Array.from(chatConns).filter((e) => e.open).length,
       control: controlConn && controlConn.open ? "open" : "closed",
@@ -10919,8 +10953,11 @@ setupDebugUi();
 function updatePushDiag() {
   const duo = window.DuoCallNative;
   if (!duo || typeof duo.pushDiag !== "function") return;
-  if (pushDiagLine)
-    pushDiagLine.innerHTML = "Push: " + duo.pushDiag();
+  if (pushDiagLine) {
+    const extra =
+      typeof duo.presenceDiag === "function" ? " · " + duo.presenceDiag() : "";
+    pushDiagLine.innerHTML = "Push: " + duo.pushDiag() + extra;
+  }
   if (bgStatusLine)
     bgStatusLine.innerHTML =
       "Background: " + (typeof duo.bgState === "function" ? duo.bgState() : "—");
@@ -11065,6 +11102,11 @@ function manualPresenceRetry() {
       (presenceRetryMs = 1500),
       startPartnerPresence());
     try {
+      const n = window.DuoCallNative;
+      if (n && "function" == typeof n.presencePing) n.presencePing();
+      refreshNativePresence();
+    } catch (e) {}
+    try {
       musicRoomActive() &&
         sendMusic({ ...musicHelloPayload(), request: !0, reason: "manual-retry" });
     } catch (e) {}
@@ -11076,6 +11118,7 @@ function manualPresenceRetry() {
 function resumeConnectionCheck() {
   try {
     if ("visible" !== document.visibilityState) return;
+    refreshNativePresence();
     if (Date.now() - lastResumeCheckAt < 4e3) return;
     lastResumeCheckAt = Date.now();
     if (!peer || peer.destroyed)

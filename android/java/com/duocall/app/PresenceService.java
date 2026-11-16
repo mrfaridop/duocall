@@ -76,6 +76,10 @@ public class PresenceService extends Service {
             NtfyCallListener.start(this);
         } catch (Throwable ignored) {
         }
+        try {
+            NativePresence.start(this);
+        } catch (Throwable ignored) {
+        }
         sRunning = true;
     }
 
@@ -122,6 +126,10 @@ public class PresenceService extends Service {
         // No offline message here: the system can restart us (START_STICKY).
         try {
             NtfyCallListener.stop();
+        } catch (Throwable ignored) {
+        }
+        try {
+            NativePresence.stop();
         } catch (Throwable ignored) {
         }
         try {

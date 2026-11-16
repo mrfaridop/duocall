@@ -1270,6 +1270,36 @@ public class MainActivity extends Activity {
                 NtfyCallListener.start(MainActivity.this, rk, rl, did);
             } catch (Throwable ignored) {
             }
+            try {
+                NativePresence.start(MainActivity.this, rk, rl, did);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** Native presence is available in the APK (web has no such bridge). */
+        @JavascriptInterface
+        public boolean hasNativePresence() {
+            return true;
+        }
+
+        /** Current partner presence tracked by the native service. */
+        @JavascriptInterface
+        public boolean isPartnerOnlineNative() {
+            try {
+                return NativePresence.isPartnerOnline();
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        /** One-line native presence state for Settings diagnostics. */
+        @JavascriptInterface
+        public String presenceDebug() {
+            try {
+                return NativePresence.debugState();
+            } catch (Throwable t) {
+                return "presence error";
+            }
         }
 
         @JavascriptInterface
@@ -1343,6 +1373,25 @@ public class MainActivity extends Activity {
                 return NtfyCallListener.debugState(MainActivity.this);
             } catch (Throwable t) {
                 return "diag error: " + t;
+            }
+        }
+
+        /** Native presence state, appended to the Settings Push line. */
+        @JavascriptInterface
+        public String presenceDiag() {
+            try {
+                return NativePresence.debugState();
+            } catch (Throwable t) {
+                return "presence error: " + t;
+            }
+        }
+
+        /** Force an immediate presence heartbeat (manual retry). */
+        @JavascriptInterface
+        public void presencePing() {
+            try {
+                NativePresence.pingNow();
+            } catch (Throwable ignored) {
             }
         }
 
