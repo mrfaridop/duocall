@@ -11251,6 +11251,11 @@ setupResilienceUi();
       b.scrollTop = 0;
     };
 
+    var native = window.DuoCallNative;
+    try {
+      if (native && native.startProbe) native.startProbe();
+    } catch (e) {}
+
     scroller.scrollTop = 0;
     wait(250)
       .then(function () {
@@ -11290,6 +11295,18 @@ setupResilienceUi();
         resetBench();
         b.style.display = "none";
         root.classList.remove("dc-bench-bare", "dc-bench-flat");
+        var nativeLine = "native vsync: (no bridge)";
+        try {
+          if (native && native.probe) {
+            var f = String(native.probe()).split("|");
+            nativeLine =
+              "native vsync: " + (f[1] === "-1" || f[1] === "undefined" ? "n/a" : f[1] + " fps") +
+              " · display " + f[2] + "Hz · hwAccel " + (f[3] === "1" ? "yes" : "NO") +
+              " · lowRam " + (f[4] === "1" ? "yes" : "no") +
+              " · powerSave " + (f[5] === "1" ? "YES" : "no");
+            res.device = f[6] + " · Android " + f[7];
+          }
+        } catch (e) {}
         panel(
           "Scroll benchmark\n" +
             "dpr " + (window.devicePixelRatio || 1) +
@@ -11301,7 +11318,9 @@ setupResilienceUi();
             "B  settings, no effects   " + res.b + " fps\n" +
             "C  plain text             " + res.c + " fps\n" +
             "D  plain text at 50%      " + res.d + " fps\n\n" +
-            "Isi screen ka screenshot bhej dein."
+            nativeLine + "\n" +
+            (res.device ? res.device + "\n" : "") +
+            "\nIsi screen ka screenshot bhej dein."
         );
       })
       .catch(function (e) {

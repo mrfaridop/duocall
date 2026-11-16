@@ -64,6 +64,28 @@ public class MainActivity extends Activity {
     private BluetoothAdapter bluetoothAdapter;
     private Handler audioHandler;
 
+    /* Frame probe state (see NativeBridge.startProbe). */
+    private volatile String sProbeState = "idle";
+    private volatile int sNativeFps = -1;
+    private long sProbeStart = 0;
+    private int sProbeCount = 0;
+
+    private final android.view.Choreographer.FrameCallback probeCallback =
+            new android.view.Choreographer.FrameCallback() {
+                @Override
+                public void doFrame(long frameTimeNanos) {
+                    if (sProbeStart == 0) sProbeStart = frameTimeNanos;
+                    sProbeCount++;
+                    long elapsed = frameTimeNanos - sProbeStart;
+                    if (elapsed < 1500000000L) {
+                        android.view.Choreographer.getInstance().postFrameCallback(this);
+                    } else {
+                        sNativeFps = Math.round(sProbeCount * 1e9f / elapsed);
+                        sProbeState = "done";
+                    }
+                }
+            };
+
     private boolean callAudioActive = false;
     private boolean speakerRequested = false;
     private boolean fallbackSpeaker = false;
@@ -875,6 +897,61 @@ public class MainActivity extends Activity {
     }
 
     public class NativeBridge {
+
+        /**
+         * Counts the app's own vsync callbacks for ~1.5s. Comparing this with
+         * the WebView's frame rate separates two very different faults:
+         * low native fps  => the window/display is being throttled,
+         * low WebView fps with healthy native fps => the renderer is stuck.
+         */
+        @JavascriptInterface
+        public void startProbe() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        sProbeState = "sampling";
+                        sNativeFps = -1;
+                        sProbeStart = 0;
+                        sProbeCount = 0;
+                        android.view.Choreographer.getInstance().postFrameCallback(probeCallback);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String probe() {
+            int hz = 0;
+            try {
+                android.view.Display d = getWindowManager().getDefaultDisplay();
+                if (Build.VERSION.SDK_INT >= 23) {
+                    hz = Math.round(d.getMode().getRefreshRate());
+                } else {
+                    hz = Math.round(d.getRefreshRate());
+                }
+            } catch (Throwable ignored) {
+            }
+            boolean powerSave = false;
+            try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                powerSave = pm != null && pm.isPowerSaveMode();
+            } catch (Throwable ignored) {
+            }
+            boolean lowRam = false;
+            try {
+                android.app.ActivityManager am =
+                        (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                lowRam = am != null && am.isLowRamDevice();
+            } catch (Throwable ignored) {
+            }
+            boolean hw = sWebView != null && sWebView.isHardwareAccelerated();
+            return sProbeState + "|" + sNativeFps + "|" + hz + "|" + (hw ? 1 : 0)
+                    + "|" + (lowRam ? 1 : 0) + "|" + (powerSave ? 1 : 0)
+                    + "|" + Build.MANUFACTURER + " " + Build.MODEL + "|"
+                    + Build.VERSION.SDK_INT;
+        }
 
         @JavascriptInterface
         public void setCallActive(final boolean active) {
