@@ -11051,10 +11051,16 @@ setupResilienceUi();
 })();
 
 /* ===== Frame-time meter (Settings -> Show FPS) =====
-   Real numbers instead of guesswork. While the APK scrolls this shows fps,
-   the worst frame in the last second and how many frames were dropped:
-   low fps => render bound; steady fps but still laggy => the scroller itself
-   is being moved on the main thread. */
+   Two numbers decide everything:
+
+   fps  = requestAnimationFrame callbacks per second. Low fps means the
+          compositor/renderer is not producing frames.
+   tick = setInterval(100ms) callbacks per second (10 = healthy). If tick stays
+          at 10 while fps is 2, the JS thread is fine and the rendering side is
+          stalled. If tick also collapses, JS itself is blocking.
+
+   The second line shows devicePixelRatio, the viewport size and the document
+   visibility, which is what a WebView reports when it is being throttled. */
 (function () {
   var badge = document.getElementById("dcFps");
   var btn = document.getElementById("fpsBtn");
@@ -11063,7 +11069,8 @@ setupResilienceUi();
   try {
     on = localStorage.getItem(KEY) === "1";
   } catch (e) {}
-  var frames = 0, jank = 0, worst = 0, last = 0, startedAt = 0;
+  var frames = 0, ticks = 0, jank = 0, worst = 0, last = 0, startedAt = 0;
+
   var paint = function () {
     if (badge) badge.classList.toggle("hidden", !on);
     if (btn) {
@@ -11072,18 +11079,23 @@ setupResilienceUi();
     }
   };
   paint();
+
   if (btn) {
     btn.addEventListener("click", function () {
       on = !on;
       try {
         localStorage.setItem(KEY, on ? "1" : "0");
       } catch (e) {}
-      last = 0;
-      startedAt = 0;
-      frames = jank = worst = 0;
+      last = startedAt = 0;
+      frames = ticks = jank = worst = 0;
       paint();
     });
   }
+
+  setInterval(function () {
+    if (on) ticks++;
+  }, 100);
+
   var loop = function (now) {
     requestAnimationFrame(loop);
     if (!on) return;
@@ -11096,17 +11108,21 @@ setupResilienceUi();
     frames++;
     if (dt > 33.4) jank++;
     if (dt > worst) worst = dt;
-    if (now - startedAt >= 1000) {
-      if (badge) {
-        badge.textContent =
-          Math.round((frames * 1000) / (now - startedAt)) + " fps · worst " +
-          Math.round(worst) + "ms · jank " + jank;
-      }
-      frames = 0;
-      jank = 0;
-      worst = 0;
-      startedAt = now;
+    if (now - startedAt < 1000) return;
+
+    var fps = Math.round((frames * 1000) / (now - startedAt));
+    var vv = window.visualViewport;
+    if (badge) {
+      badge.innerHTML =
+        fps + "fps " + ticks + "t/s worst" + Math.round(worst) + "ms jank" + jank +
+        "<br>dpr" + (window.devicePixelRatio || 1).toFixed(2) +
+        " " + Math.round(window.innerWidth) + "x" + Math.round(window.innerHeight) +
+        (vv ? " scale" + vv.scale.toFixed(2) : "") +
+        " " + (document.hidden ? "HIDDEN" : "vis");
     }
+    frames = ticks = jank = 0;
+    worst = 0;
+    startedAt = now;
   };
   requestAnimationFrame(loop);
 })();
