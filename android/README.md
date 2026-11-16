@@ -55,6 +55,16 @@ DuoCall is designed to stay active in the background:
   (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, OEM `QUICKBOOT_POWERON`).
 - `KeepAliveJobService` is a persisted 15-minute `JobScheduler` watchdog that
   restarts the service if Android/OEM kills it.
+
+  **Never re-schedule the job from `onStartJob`.** `JobScheduler.schedule()`
+  with an id that is already queued cancels the running job, `onStopJob`
+  asking for a retry re-dispatches it immediately, and the cycle repeats
+  within milliseconds: each round runs `startForegroundService()` ->
+  `ActivityManager` binder calls on the app's main thread. That alone dropped
+  the whole app (native vsync included) to 3-4 fps while the page, the
+  WebView version and the display were all healthy. Keep `onStartJob`
+  start-only, return `false` from `onStopJob`, and make `schedule()` a no-op
+  while `getPendingJob(JOB_ID) != null` (v1.4.23).
 - The app asks for the battery-optimisation exemption on first launch. On
   Xiaomi/MIUI also enable **Autostart** and set battery saver to **No
   restrictions**; otherwise MIUI can still kill any background app.
