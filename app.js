@@ -11118,11 +11118,150 @@ setupResilienceUi();
         "<br>dpr" + (window.devicePixelRatio || 1).toFixed(2) +
         " " + Math.round(window.innerWidth) + "x" + Math.round(window.innerHeight) +
         (vv ? " scale" + vv.scale.toFixed(2) : "") +
-        " " + (document.hidden ? "HIDDEN" : "vis");
+        " " + (document.hidden ? "HIDDEN" : "vis") +
+        (document.documentElement.classList.contains("dc-lite") ? " lite" : " nolite") +
+        (document.documentElement.classList.contains("duocall-apk") ? " apk" : " web");
     }
     frames = ticks = jank = 0;
     worst = 0;
     startedAt = now;
   };
   requestAnimationFrame(loop);
+})();
+
+/* ===== Scroll benchmark (Settings -> Scroll benchmark) =====
+   One tap produces the numbers that decide where the lag comes from, without
+   the user having to judge anything:
+
+     A) the real Settings list, untouched
+     B) the same list with every effect flattened (no shadow/gradient/blur/
+        radius/animation/transition, flat dark background)
+     C) a plain text list drawn at the same resolution
+
+   C fast  => the WebView rasterises fine and the page paint is the problem.
+   C slow  => the WebView itself cannot produce frames and no CSS will fix it. */
+(function () {
+  var btn = document.getElementById("benchBtn");
+  if (!btn) return;
+
+  var style = document.createElement("style");
+  style.id = "dcBenchStyle";
+  style.textContent =
+    'html.dc-bench-flat *,html.dc-bench-flat *::before,html.dc-bench-flat *::after{' +
+    'background-image:none!important;box-shadow:none!important;text-shadow:none!important;' +
+    'border-radius:0!important;filter:none!important;-webkit-backdrop-filter:none!important;' +
+    'backdrop-filter:none!important;animation:none!important;transition:none!important;' +
+    'outline:none!important}' +
+    'html.dc-bench-flat,html.dc-bench-flat body,html.dc-bench-flat #setupModal,' +
+    'html.dc-bench-flat #setupScroll,html.dc-bench-flat [class*="bg-"]{' +
+    'background:#0b141a!important;background-image:none!important}' +
+    'html.dc-bench-bare body > *:not(#dcBench){display:none!important}';
+  document.head.appendChild(style);
+
+  var bench = null;
+  var getBench = function () {
+    if (bench) return bench;
+    bench = document.createElement("div");
+    bench.id = "dcBench";
+    bench.setAttribute(
+      "style",
+      "position:fixed;inset:0;z-index:2147483000;overflow-y:auto;background:#0b141a;" +
+        "color:#e5e7eb;font:14px/1.6 system-ui,sans-serif;padding:12px;" +
+        "-webkit-overflow-scrolling:touch"
+    );
+    var html = "";
+    for (var i = 0; i < 300; i++) {
+      html +=
+        "<p>Benchmark row " + i +
+        " — quick brown fox jumps over the lazy dog 0123456789.</p>";
+    }
+    bench.innerHTML = html;
+    document.body.appendChild(bench);
+    return bench;
+  };
+
+  var measure = function (scroller, ms) {
+    return new Promise(function (resolve) {
+      var frames = 0, start = 0, dir = 1;
+      var step = function (now) {
+        if (!start) start = now;
+        frames++;
+        var max = scroller.scrollHeight - scroller.clientHeight;
+        if (scroller.scrollTop >= max - 2) dir = -1;
+        else if (scroller.scrollTop <= 0) dir = 1;
+        scroller.scrollTop = scroller.scrollTop + 45 * dir;
+        if (now - start < ms) requestAnimationFrame(step);
+        else resolve(Math.max(1, Math.round((frames * 1000) / (now - start))));
+      };
+      requestAnimationFrame(step);
+    });
+  };
+
+  var wait = function (ms) {
+    return new Promise(function (r) {
+      setTimeout(r, ms);
+    });
+  };
+
+  btn.addEventListener("click", function () {
+    if (btn.disabled) return;
+    var scroller = document.getElementById("setupScroll");
+    if (!scroller) {
+      alert("Scroll benchmark ke liye pehle Settings kholein.");
+      return;
+    }
+    btn.disabled = true;
+    var label = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Benchmark chal raha hai…';
+    var root = document.documentElement;
+    var res = {};
+    scroller.scrollTop = 0;
+
+    wait(300)
+      .then(function () {
+        return measure(scroller, 1800);
+      })
+      .then(function (fps) {
+        res.normal = fps;
+        scroller.scrollTop = 0;
+        root.classList.add("dc-bench-flat");
+        return wait(300);
+      })
+      .then(function () {
+        return measure(scroller, 1800);
+      })
+      .then(function (fps) {
+        res.flat = fps;
+        root.classList.remove("dc-bench-flat");
+        root.classList.add("dc-bench-bare");
+        var b = getBench();
+        b.scrollTop = 0;
+        return wait(300).then(function () {
+          return measure(b, 1800);
+        });
+      })
+      .then(function (fps) {
+        res.bare = fps;
+        root.classList.remove("dc-bench-bare");
+        alert(
+          "Scroll benchmark\n" +
+            "dpr " + (window.devicePixelRatio || 1) +
+            " · " + Math.round(window.innerWidth) + "x" + Math.round(window.innerHeight) +
+            "\n\nA. Settings as is:      " + res.normal + " fps\n" +
+            "B. Settings, no effects: " + res.flat + " fps\n" +
+            "C. plain text list:      " + res.bare + " fps\n\n" +
+            "DOM nodes: " + document.getElementsByTagName("*").length +
+            " · lite: " + (root.classList.contains("dc-lite") ? "on" : "off") +
+            " · apk: " + (root.classList.contains("duocall-apk") ? "on" : "off")
+        );
+      })
+      .catch(function (e) {
+        root.classList.remove("dc-bench-flat", "dc-bench-bare");
+        alert("Benchmark error: " + e);
+      })
+      .then(function () {
+        btn.disabled = false;
+        btn.innerHTML = label;
+      });
+  });
 })();

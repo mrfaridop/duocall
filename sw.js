@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v109-meter';
+const CACHE_NAME = 'duocall-v110-bench';
 const CORE_ASSETS = [
   './',
   './index.html',
