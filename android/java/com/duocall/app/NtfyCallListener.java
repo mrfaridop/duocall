@@ -58,6 +58,7 @@ final class NtfyCallListener {
     /* Diagnostics: never guess why a call did not ring. */
     private static volatile long lastConnectAt = 0L;
     private static volatile long lastMsgAt = 0L;
+    private static volatile long lastRingLatencyMs = -1L;
     private static volatile String lastDecision = "idle";
 
     private static volatile String activeRoomKey = "";
@@ -369,6 +370,12 @@ final class NtfyCallListener {
         }
         lastRungCallId = callId;
         ringingCallId = callId;
+        // Ring latency: ntfy message time → native ring on this device.
+        if (time > 0L) {
+            lastRingLatencyMs = System.currentTimeMillis() - time * 1000L;
+        } else {
+            lastRingLatencyMs = -1L;
+        }
         lastDecision = "ring " + (callId.isEmpty() ? "" : callId);
         Notifications.showBackgroundIncoming(app, title, message, click);
     }
@@ -376,13 +383,22 @@ final class NtfyCallListener {
     /** One-line live state for Settings -> push diagnostics. */
     static String debugState(Context c) {
         long now = System.currentTimeMillis();
+        String latency = lastRingLatencyMs >= 0L
+                ? " · ringLatency " + lastRingLatencyMs + "ms"
+                : " · ringLatency —";
         return "listener " + (running ? "ON" : "OFF")
                 + " · topics " + activeTopics.length
                 + " · role " + (activeRole.isEmpty() ? "?" : activeRole)
                 + " · ui " + (MainActivity.isUiVisible() ? "visible" : "background")
                 + " · sse " + ago(now, lastConnectAt)
                 + " · msg " + ago(now, lastMsgAt)
+                + latency
                 + " · " + lastDecision;
+    }
+
+    /** Last measured ring latency in ms, or -1 if none yet. */
+    static long getLastRingLatencyMs() {
+        return lastRingLatencyMs;
     }
 
     private static String ago(long now, long then) {

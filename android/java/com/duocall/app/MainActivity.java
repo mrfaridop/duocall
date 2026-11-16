@@ -1343,6 +1343,12 @@ public class MainActivity extends Activity {
             return Boolean.toString(PresenceService.isRunning());
         }
 
+        /** Last measured ring latency in ms, or -1 if none yet. */
+        @JavascriptInterface
+        public long getLastRingLatencyMs() {
+            return NtfyCallListener.getLastRingLatencyMs();
+        }
+
         /**
          * Opens the OEM screens that decide whether the background service
          * survives a "Boost": MIUI autostart first, app details as fallback.
