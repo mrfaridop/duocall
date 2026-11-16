@@ -11131,14 +11131,19 @@ function setupResilienceUi() {
       "visible" === document.visibilityState && sanitizeRadioPlaybackState();
     }));
 
-    // कॉलर ने कैंसल बटन दबाए बिना टैब/ऐप बंद कर दिया → कैली के फ़ोन पर
-    // रिंगिंग चलती रहे। पेज छूटने पर कैंसल पुश भेजें ताकि रिंग तुरंत रुके।
-    window.addEventListener("pagehide", () => {
+    // कॉलर ने कैंसल बटन दबाए बिना टैब/ऐप बंद कर दिया या बैकग्राउंड में डाल दिया →
+    // कैली के फ़ोन पर रिंगिंग चलती रहे। पेज छूटने या छिपने पर कैंसल पुश भेजें
+    // ताकि रिंग तुरंत रुके।
+    function sendOutgoingCancel() {
       if (isStartingCall && !currentCall && !callConnected && activeCallId) {
         try {
           notifyRemoteCancel(activeCallId);
         } catch (e) {}
       }
+    }
+    window.addEventListener("pagehide", sendOutgoingCancel);
+    document.addEventListener("visibilitychange", () => {
+      if ("hidden" === document.visibilityState) sendOutgoingCancel();
     });
 }
 setupResilienceUi();
