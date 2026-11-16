@@ -104,6 +104,31 @@
       background-color: rgba(32, 44, 51, 0.98) !important;
     }
 
+    /* Media keeps its own layer, otherwise a cross-origin iframe (YouTube) or
+       a live <video> inside a scroller forces that scroller onto the main
+       thread — which is what made the music tab drag while scrolling. */
+    html.duocall-apk #musicPlayerFrame iframe,
+    html.duocall-apk #musicPlayerFrame > *,
+    html.duocall-apk #musicDirectVideo,
+    html.duocall-apk #musicPipVideo,
+    html.duocall-apk #chatPipVideo {
+      transform: translateZ(0);
+      will-change: transform;
+    }
+
+    /* Big blurred shadows get re-rastered while scrolling on WebView. */
+    html.duocall-apk [class*="shadow-2xl"] {
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    /* While a full-screen overlay is open the call screen behind it is not
+       worth animating; pausing it returns frames to the scroll. */
+    html.dc-fx-paused .voice-pulse::after,
+    html.dc-fx-paused .animate-pulse,
+    html.dc-fx-paused .animate-bounce {
+      animation: none !important;
+    }
+
     /* Full-screen overlays respect the notch / home indicator. */
     #chatModal,
     #musicRoom {
@@ -128,13 +153,29 @@
     .wa-card { background-color: #202c33; }
     .wa-border { border-color: #2a3942; }
 
-    /* Animated voice pulse ripples */
-    @keyframes voiceRipple {
-      0% { transform: scale(0.95); opacity: 0.8; box-shadow: 0 0 0 0 rgba(0, 168, 132, 0.7); }
-      70% { transform: scale(1.15); opacity: 0.3; box-shadow: 0 0 0 25px rgba(0, 168, 132, 0); }
-      100% { transform: scale(0.95); opacity: 0.8; box-shadow: 0 0 0 0 rgba(0, 168, 132, 0); }
+    /* Animated voice pulse ripples.
+       Before, `box-shadow` was animated on the 144px avatar circle: that
+       repaints the whole element 60 times a second and is a known frame
+       killer on Android WebView. The ring below looks the same but animates
+       only transform/opacity, so it stays on the compositor thread. */
+    #pulseEffect { position: relative; }
+    #pulseEffect::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 3px solid rgba(0, 168, 132, 0.55);
+      box-shadow: 0 0 18px rgba(0, 168, 132, 0.45);
+      opacity: 0;
+      transform: scale(0.85);
+      pointer-events: none;
     }
-    .voice-pulse {
+    @keyframes voiceRipple {
+      0% { transform: scale(0.85); opacity: 0.85; }
+      70% { transform: scale(1.25); opacity: 0.2; }
+      100% { transform: scale(0.85); opacity: 0; }
+    }
+    .voice-pulse::after {
       animation: voiceRipple 2s infinite ease-in-out;
     }
 
@@ -699,8 +740,9 @@
             <i class="fa-solid fa-bell mr-1"></i> Enable Call Notifications
           </button>
           <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
+          <p id="apkVersionLine" class="text-[10px] text-gray-500 text-center font-mono leading-snug"></p>
           <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
-            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.16)
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.17)
           </a>
           <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
           <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
@@ -1215,7 +1257,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="camera-extras.js?v=2" defer></script>
-  <script src="app.js?v=104" defer></script>
+  <script src="app.js?v=106" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
 </body>

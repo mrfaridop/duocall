@@ -1027,6 +1027,32 @@ public class MainActivity extends Activity {
             return "android-apk";
         }
 
+        /**
+         * Version string for the settings screen: the installed APK version plus
+         * the Android System WebView version. The WebView version matters for
+         * rendering performance — an outdated provider is the usual reason the
+         * same page scrolls better in Chrome than in the APK.
+         */
+        @JavascriptInterface
+        public String getApkVersion() {
+            String apk = "?";
+            try {
+                apk = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Throwable ignored) {
+            }
+            String webview = "?";
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    android.content.pm.PackageInfo pi = WebView.getCurrentWebViewPackage();
+                    if (pi != null) {
+                        webview = pi.versionName + " (" + pi.packageName + ")";
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return "APK " + apk + " · WebView " + webview;
+        }
+
         @JavascriptInterface
         public void setPushTopic(final String topic) {
             if (topic == null) {

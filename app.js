@@ -1038,6 +1038,49 @@ function setupPipDrag() {
       e.preventDefault();
     }));
 }
+/* Heavy-effect guard: while a full-screen overlay is open the call screen
+   behind it is not worth repainting. The avatar ripple, the spectrum bars and
+   the pulsing status dots used to keep running at 60fps underneath the music
+   and settings tabs — that is what made scrolling there stutter in the APK. */
+var dcOverlayOpen = false;
+(function dcWatchOverlays() {
+  var ids = ["musicRoom", "setupModal", "historyModal", "chatModal",
+             "debugModal", "effectsPanel", "cameraTestModal", "photoViewer",
+             "incomingCallModal"];
+  var tick = function () {
+    try {
+      var open = false;
+      for (var k = 0; k < ids.length; k++) {
+        var el = document.getElementById(ids[k]);
+        if (el && el.getClientRects().length) { open = true; break; }
+      }
+      if (open !== dcOverlayOpen) {
+        dcOverlayOpen = open;
+        document.documentElement.classList.toggle("dc-fx-paused", open);
+      }
+    } catch (e) {}
+  };
+  setInterval(tick, 500);
+  try { document.addEventListener("visibilitychange", tick); } catch (e) {}
+})();
+
+function dcShowApkVersion() {
+  try {
+    const line = document.getElementById("apkVersionLine");
+    if (!line) return;
+    const native = window.DuoCallNative;
+    if (!native) {
+      line.textContent = "Web version";
+      return;
+    }
+    if (typeof native.getApkVersion !== "function") {
+      line.textContent = "APK build is older than v1.4.17";
+      return;
+    }
+    line.textContent = String(native.getApkVersion() || "");
+  } catch (e) {}
+}
+
 function setupVisualizer(e) {
   stopVisualizer();
   let t = null;
@@ -1053,8 +1096,25 @@ function setupVisualizer(e) {
     const i = a.frequencyBinCount,
       n = new Uint8Array(i),
       c = document.querySelectorAll("#audioSpectrum .bar");
+    let dcFrames = 0,
+      dcLoud = !1,
+      dcIdle = !1;
     !(function e() {
-      ((animFrameId = requestAnimationFrame(e)), a.getByteFrequencyData(n));
+      animFrameId = requestAnimationFrame(e);
+      // ~15fps is plenty for five bars and leaves the frame budget to scroll.
+      if ((dcFrames = (dcFrames + 1) % 4)) return;
+      if (document.hidden || dcOverlayOpen) {
+        if (!dcIdle) {
+          ((dcIdle = !0), (dcLoud = !1));
+          c.forEach(function (el) {
+            el.style.height = "6px";
+          });
+          pulseEffect.classList.remove("voice-pulse");
+        }
+        return;
+      }
+      dcIdle = !1;
+      a.getByteFrequencyData(n);
       let t = 0;
       for (let e = 0; e < c.length; e++) {
         const a = n[e] || 0;
@@ -1062,9 +1122,12 @@ function setupVisualizer(e) {
         const i = Math.max(6, (a / 255) * 28);
         c[e].style.height = `${i}px`;
       }
-      t > 140
-        ? pulseEffect.classList.add("voice-pulse")
-        : pulseEffect.classList.remove("voice-pulse");
+      const loud = t > 140;
+      loud !== dcLoud &&
+        ((dcLoud = loud),
+        loud
+          ? pulseEffect.classList.add("voice-pulse")
+          : pulseEffect.classList.remove("voice-pulse"));
     })();
   } catch (e) {
     (t && "closed" !== t.state && t.close().catch(() => {}),
@@ -9277,6 +9340,7 @@ function resumeAudioContexts() {
   toggleSetupModal.addEventListener("click", () => {
     (setupModal.classList.remove("hidden"),
       refreshNativeAudioStatus(),
+      dcShowApkVersion(),
       focusTvOverlay(setupModal, closeSetupModal));
   }),
   closeSetupModal.addEventListener("click", () =>
