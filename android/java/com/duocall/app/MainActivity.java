@@ -237,39 +237,6 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");
-        // ---- Scroll smoothness ----
-        // Disable pinch/double-tap zoom: zoom transitions resize the whole
-        // layout on the main thread and make flings stutter.
-        s.setSupportZoom(false);
-        s.setBuiltInZoomControls(false);
-        s.setDisplayZoomControls(false);
-        // Keep the web layout at the device density regardless of the system
-        // font-size setting, so the page never reflows mid-scroll.
-        s.setTextZoom(100);
-        // Raster tiles before they scroll into view instead of during the fling.
-        s.setOffscreenPreRaster(true);
-        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.setVerticalScrollBarEnabled(false);
-        webView.setHorizontalScrollBarEnabled(false);
-        // Keep the renderer at foreground priority. When WebView runs in its own
-        // sandboxed process, a lowered renderer priority shows up as scroll lag
-        // in every screen while Chrome (a foreground process) stays smooth.
-        if (Build.VERSION.SDK_INT >= 26) {
-            try {
-                webView.setRendererPriorityPolicy(
-                        WebView.RENDERER_PRIORITY_IMPORTANT, false);
-            } catch (Throwable ignored) {
-            }
-        }
-        // Opaque colours so the window never has to blend the WebView surface
-        // with a translucent/white background on every frame.
-        webView.setBackgroundColor(0xFF0B141A);
-        try {
-            getWindow().setBackgroundDrawable(
-                    new android.graphics.drawable.ColorDrawable(0xFF0B141A));
-        } catch (Throwable ignored) {
-        }
-
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -347,8 +314,6 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new NativeBridge(), "DuoCallNative");
         setContentView(webView);
-
-        forceMaxRefreshRate();
 
         sWebView = webView;
         Notifications.ensureChannels(this);
@@ -795,44 +760,6 @@ public class MainActivity extends Activity {
                 }
             }
         }, 7000L);
-    }
-
-    /**
-     * Ask the display for its fastest mode.
-     *
-     * On LTPO/adaptive panels the system keeps an app on a low refresh rate
-     * when it does not declare a preference. A window stuck at 4-10Hz makes
-     * every scroll look broken even though the WebView and the page are fine,
-     * so the app pins the window to the highest refresh rate the panel offers.
-     */
-    private void forceMaxRefreshRate() {
-        try {
-            android.view.Display d = getWindowManager().getDefaultDisplay();
-            float best = 0f;
-            int bestId = 0;
-            if (Build.VERSION.SDK_INT >= 23) {
-                for (android.view.Display.Mode m : d.getSupportedModes()) {
-                    if (m.getRefreshRate() > best) {
-                        best = m.getRefreshRate();
-                        bestId = m.getModeId();
-                    }
-                }
-            }
-            if (best <= 0f) best = d.getRefreshRate();
-            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
-            if (bestId != 0) lp.preferredDisplayModeId = bestId;
-            if (best > 0f) lp.preferredRefreshRate = best;
-            getWindow().setAttributes(lp);
-        } catch (Throwable ignored) {
-        }
-        // Android 15+ per-view frame rate hint (reflection: may not exist on
-        // the compile SDK this project is built with).
-        try {
-            java.lang.reflect.Method m =
-                    View.class.getMethod("setRequestedFrameRate", float.class);
-            m.invoke(webView, 120f);
-        } catch (Throwable ignored) {
-        }
     }
 
     /**
