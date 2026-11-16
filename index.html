@@ -40,9 +40,13 @@
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
 
-      /* Lock the page: no scroll, no rubber-band, no pull-to-refresh. */
-      position: fixed;
-      inset: 0;
+      /* Fill the viewport without pinning the body.
+         `position: fixed` on <body> makes Android WebView fall back to
+         main-thread scrolling for every inner panel, which is exactly what
+         made the APK feel choppy while Chrome stayed smooth. */
+      position: relative;
+      height: 100vh;
+      height: 100dvh;
       margin: 0;
       overflow: hidden;
       overscroll-behavior: none;
@@ -56,6 +60,7 @@
     .overflow-y-auto {
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
     }
 
     /* ===== Smooth scrolling fix for WebView (Android) ===== */
@@ -65,13 +70,38 @@
       overflow-anchor: auto;
     }
 
+    /* Scrollers scroll on their own compositor layer.
+       `transform` / `will-change: transform` used to be here, but promoting a
+       scroll container that way in WebView forces a full re-raster of the
+       layer on every frame — it made flinging stutter. `contain` gives the
+       same isolation without the repaint cost. */
     .overflow-y-auto,
     .max-h-\\[90vh\\],
     .max-h-\\[85vh\\] {
-      will-change: transform;
-      transform: translateZ(0);
-      -webkit-overflow-scrolling: touch !important;
-      overscroll-behavior: contain !important;
+      contain: content;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+
+    /* ===== Android WebView (APK) only ===== */
+    /* backdrop-filter re-blurs the whole overlay for every scroll frame.
+       Chrome hides that behind the compositor, WebView does not, so the APK
+       drops the blur and uses a flat scrim instead. */
+    html.duocall-apk [class*="backdrop-blur"],
+    html.duocall-apk #incomingCallModal,
+    html.duocall-apk #setupModal,
+    html.duocall-apk #historyModal,
+    html.duocall-apk #effectsPanel,
+    html.duocall-apk #activeControls {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    html.duocall-apk #incomingCallModal {
+      background-color: #0b141a !important;
+    }
+    html.duocall-apk #activeControls {
+      background-color: rgba(32, 44, 51, 0.98) !important;
     }
 
     /* Full-screen overlays respect the notch / home indicator. */
@@ -334,6 +364,13 @@
     (function () {
       try {
         var ua = navigator.userAgent || "";
+        // The APK appends "DuoCallAPK/1.0" to the WebView user agent. Use it to
+        // opt into the cheaper rendering path that keeps scrolling smooth.
+        try {
+          if (ua.indexOf("DuoCallAPK") !== -1) {
+            document.documentElement.classList.add("duocall-apk");
+          }
+        } catch (e) {}
         var tv = /SmartTV|Tizen|WebOS|Web0S|NetCast|BRAVIA|AFT|Android TV|Google TV|HbbTV|Opera TV|Roku|Xbox|PlayStation|CrKey|\bTV\b/i.test(ua);
         var noPointer = !!(window.matchMedia && window.matchMedia("(pointer: none)").matches);
         var apply = function () {
@@ -663,7 +700,7 @@
           </button>
           <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
           <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
-            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.15)
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.16)
           </a>
           <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
           <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
@@ -1178,7 +1215,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="camera-extras.js?v=2" defer></script>
-  <script src="app.js?v=103" defer></script>
+  <script src="app.js?v=104" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
 </body>

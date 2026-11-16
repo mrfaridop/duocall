@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v103-ntfycalls';
+const CACHE_NAME = 'duocall-v104-scroll';
 const CORE_ASSETS = [
   './',
   './index.html',

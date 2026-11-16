@@ -23,6 +23,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Rational;
 import android.view.KeyEvent;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -209,6 +210,20 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");
+        // ---- Scroll smoothness ----
+        // Disable pinch/double-tap zoom: zoom transitions resize the whole
+        // layout on the main thread and make flings stutter.
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        // Keep the web layout at the device density regardless of the system
+        // font-size setting, so the page never reflows mid-scroll.
+        s.setTextZoom(100);
+        // Raster tiles before they scroll into view instead of during the fling.
+        s.setOffscreenPreRaster(true);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
