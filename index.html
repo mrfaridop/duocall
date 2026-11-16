@@ -71,14 +71,12 @@
     }
 
     /* Scrollers scroll on their own compositor layer.
-       `transform` / `will-change: transform` used to be here, but promoting a
-       scroll container that way in WebView forces a full re-raster of the
-       layer on every frame — it made flinging stutter. `contain` gives the
-       same isolation without the repaint cost. */
+       Note: `transform`/`will-change`/`contain` on a scroller can make Blink
+       drop back to main-thread scrolling in WebView, so nothing is forced on
+       them here — only the containment of overscroll. */
     .overflow-y-auto,
     .max-h-\\[90vh\\],
     .max-h-\\[85vh\\] {
-      contain: content;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
       scrollbar-width: thin;
@@ -128,6 +126,36 @@
     html.dc-fx-paused .animate-bounce {
       animation: none !important;
     }
+
+    /* Opaque overlays inside the APK: nothing behind them has to be
+       composited, so the scroll inside gets the whole frame budget. */
+    html.duocall-apk #setupModal,
+    html.duocall-apk #historyModal,
+    html.duocall-apk #effectsPanel,
+    html.duocall-apk #debugModal,
+    html.duocall-apk #cameraTestModal {
+      background-color: #0b141a !important;
+    }
+    /* The slide-in transition is pointless once the tab is open. */
+    html.duocall-apk #musicRoom {
+      transition: none !important;
+    }
+
+    /* ===== Lite mode ===== */
+    /* Manual switch in Settings. Removes every effect that costs paint time
+       on a weak GPU: shadows, gradients, animations, transitions. */
+    html.dc-lite *,
+    html.dc-lite *::before,
+    html.dc-lite *::after {
+      animation: none !important;
+      transition: none !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    html.dc-lite #pulseEffect::after { display: none !important; }
+    html.dc-lite [class*="bg-gradient"] { background-image: none !important; }
 
     /* Full-screen overlays respect the notch / home indicator. */
     #chatModal,
@@ -412,6 +440,15 @@
             document.documentElement.classList.add("duocall-apk");
           }
         } catch (e) {}
+        // Lite mode: off by default in the browser, on by default in the APK
+        // (the WebView is where effects cost scroll frames). The Settings
+        // switch overrides and is remembered.
+        try {
+          var lite = localStorage.getItem("duocall_lite_mode");
+          if (lite === "1" || (lite !== "0" && ua.indexOf("DuoCallAPK") !== -1)) {
+            document.documentElement.classList.add("dc-lite");
+          }
+        } catch (e) {}
         var tv = /SmartTV|Tizen|WebOS|Web0S|NetCast|BRAVIA|AFT|Android TV|Google TV|HbbTV|Opera TV|Roku|Xbox|PlayStation|CrKey|\bTV\b/i.test(ua);
         var noPointer = !!(window.matchMedia && window.matchMedia("(pointer: none)").matches);
         var apply = function () {
@@ -685,7 +722,8 @@
 
   <!-- QUICK ROOM & PROFILE CONFIG MODAL -->
   <div id="setupModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-    <div class="w-full max-w-sm max-h-[90vh] overflow-y-auto bg-[#202c33] border border-zinc-700 rounded-3xl p-6 text-white shadow-2xl">
+    <div class="w-full max-w-sm max-h-[90vh] flex flex-col bg-[#202c33] border border-zinc-700 rounded-3xl text-white shadow-2xl overflow-hidden">
+      <div id="setupScroll" class="flex-1 min-h-0 overflow-y-auto p-6">
       <div class="flex items-center justify-between pb-3 border-b border-zinc-700">
         <h3 class="font-bold text-lg">2-Person Calling Setup</h3>
         <button id="closeSetupModal" class="text-gray-400 hover:text-white p-1">
@@ -742,7 +780,7 @@
           <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
           <p id="apkVersionLine" class="text-[10px] text-gray-500 text-center font-mono leading-snug"></p>
           <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
-            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.17)
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.18)
           </a>
           <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
           <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
@@ -750,6 +788,9 @@
           </button>
           <button id="keepAwakeBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
             <i class="fa-solid fa-mobile-screen-button mr-1"></i> Keep Screen Awake: ON
+          </button>
+          <button id="liteModeBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-amber-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-gauge-high mr-1"></i> Lite mode (fast scroll): OFF
           </button>
           <button id="openCameraTestBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
             <i class="fa-solid fa-camera mr-1"></i> Test Camera &amp; Quality
@@ -771,6 +812,7 @@
         <button id="saveSetupBtn" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-semibold text-sm transition">
           Apply & Reconnect
         </button>
+      </div>
       </div>
     </div>
   </div>
@@ -1050,8 +1092,10 @@
       <div class="absolute top-1 left-1 flex items-center gap-1 text-[9px] bg-emerald-600/95 px-1.5 py-0.5 rounded-full text-white font-bold"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>LIVE</div>
     </div>
 
-    <div class="flex-1 min-h-0 overflow-y-auto">
-      <div class="w-full max-w-md mx-auto p-4">
+    <!-- Player + title stay pinned above the scroll area. A live <video> or a
+         cross-origin YouTube iframe inside a scroller forces WebView onto
+         main-thread scrolling — that is what made this tab stutter. -->
+    <div class="shrink-0 w-full max-w-md mx-auto px-4 pt-4">
         <!-- Player -->
         <div class="relative w-full aspect-video rounded-2xl overflow-hidden bg-black border border-zinc-800">
           <div id="musicPlayerFrame" class="w-full h-full"></div>
@@ -1082,11 +1126,14 @@
         </div>
 
         <!-- Now playing -->
-        <div class="mt-3">
+        <div class="mt-3 mb-1">
           <h3 id="musicNowTitle" class="text-sm font-semibold text-white truncate">Koi song nahi</h3>
           <p id="musicNowMeta" class="text-[11px] text-gray-500">YouTube ya direct video/audio link paste karo</p>
         </div>
+    </div>
 
+    <div id="musicScroller" class="flex-1 min-h-0 overflow-y-auto">
+      <div class="w-full max-w-md mx-auto px-4 pb-4">
         <!-- Lyrics -->
         <div class="mt-2">
           <div class="flex items-center justify-between gap-2">
@@ -1257,7 +1304,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="camera-extras.js?v=2" defer></script>
-  <script src="app.js?v=106" defer></script>
+  <script src="app.js?v=107" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
 </body>

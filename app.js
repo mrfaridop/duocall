@@ -1103,7 +1103,11 @@ function setupVisualizer(e) {
       animFrameId = requestAnimationFrame(e);
       // ~15fps is plenty for five bars and leaves the frame budget to scroll.
       if ((dcFrames = (dcFrames + 1) % 4)) return;
-      if (document.hidden || dcOverlayOpen) {
+      if (
+        document.hidden ||
+        dcOverlayOpen ||
+        document.documentElement.classList.contains("dc-lite")
+      ) {
         if (!dcIdle) {
           ((dcIdle = !0), (dcLoud = !1));
           c.forEach(function (el) {
@@ -11014,3 +11018,34 @@ function setupResilienceUi() {
     }));
 }
 setupResilienceUi();
+
+/* ===== Lite mode switch (Settings) =====
+   Removes shadows/gradients/animations to give scrolling a clean frame
+   budget on weak devices. Off by default in a browser, on by default in the
+   APK; the switch is remembered per device. */
+(function () {
+  var KEY = "duocall_lite_mode";
+  var btn = document.getElementById("liteModeBtn");
+  var isOn = function () {
+    return document.documentElement.classList.contains("dc-lite");
+  };
+  var paint = function () {
+    if (!btn) return;
+    btn.innerHTML =
+      '<i class="fa-solid fa-gauge-high mr-1"></i> Lite mode (fast scroll): ' +
+      (isOn() ? "ON" : "OFF");
+  };
+  paint();
+  if (!btn) return;
+  btn.addEventListener("click", function () {
+    var next = !isOn();
+    document.documentElement.classList.toggle("dc-lite", next);
+    try {
+      localStorage.setItem(KEY, next ? "1" : "0");
+    } catch (e) {}
+    paint();
+    try {
+      window.dispatchEvent(new Event("duocall-lite-change"));
+    } catch (e) {}
+  });
+})();
