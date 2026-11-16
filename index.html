@@ -58,6 +58,22 @@
       -webkit-overflow-scrolling: touch;
     }
 
+    /* ===== Smooth scrolling fix for WebView (Android) ===== */
+    html,
+    body {
+      -webkit-overflow-scrolling: touch;
+      overflow-anchor: auto;
+    }
+
+    .overflow-y-auto,
+    .max-h-\\[90vh\\],
+    .max-h-\\[85vh\\] {
+      will-change: transform;
+      transform: translateZ(0);
+      -webkit-overflow-scrolling: touch !important;
+      overscroll-behavior: contain !important;
+    }
+
     /* Full-screen overlays respect the notch / home indicator. */
     #chatModal,
     #musicRoom {
@@ -647,7 +663,7 @@
           </button>
           <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
           <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
-            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.14)
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.15)
           </a>
           <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
           <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
@@ -1162,7 +1178,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="camera-extras.js?v=2" defer></script>
-  <script src="app.js?v=102" defer></script>
+  <script src="app.js?v=103" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
 </body>
