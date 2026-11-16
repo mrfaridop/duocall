@@ -366,6 +366,15 @@ public class MainActivity extends Activity {
             webView.loadUrl(loadUrl);
         } else {
             webView.restoreState(savedInstanceState);
+            // पेज पहले से रीस्टोर हो चुका है, तो pageLoaded फ्लैग सेट करें ताकि
+            // pending नेटिव एक्शन (जैसे नोटिफिकेशन से कॉल एक्सेप्ट) तुरंत चले।
+            pageLoaded = true;
+            sPageLoaded = true;
+            if (pendingJs != null) {
+                String js = pendingJs;
+                pendingJs = null;
+                evalJs(js);
+            }
         }
         handleNativeAction(getIntent());
     }
