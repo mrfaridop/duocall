@@ -3532,7 +3532,9 @@ async function startCall(e = !1) {
       if (pushSent && (!c || !c.open)) {
         if (currentCall || peer !== a || !peerReady || activeCallId !== t)
           throw new Error("Call state changed while waiting for answer");
-        return void endCall(!0, "No answer", { notifyRemote: !1 });
+        // No answer: callee may still be ringing natively, so send a cancel
+        // push to stop the ringtone and notification immediately.
+        return void endCall(!0, "No answer", { notifyRemote: !0 });
       }
     }
     if (currentCall || peer !== a || !peerReady || activeCallId !== t)
@@ -11128,6 +11130,16 @@ function setupResilienceUi() {
     document.addEventListener("visibilitychange", () => {
       "visible" === document.visibilityState && sanitizeRadioPlaybackState();
     }));
+
+    // कॉलर ने कैंसल बटन दबाए बिना टैब/ऐप बंद कर दिया → कैली के फ़ोन पर
+    // रिंगिंग चलती रहे। पेज छूटने पर कैंसल पुश भेजें ताकि रिंग तुरंत रुके।
+    window.addEventListener("pagehide", () => {
+      if (isStartingCall && !currentCall && !callConnected && activeCallId) {
+        try {
+          notifyRemoteCancel(activeCallId);
+        } catch (e) {}
+      }
+    });
 }
 setupResilienceUi();
 
