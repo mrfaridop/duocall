@@ -709,8 +709,8 @@ async function getPushTopic(e = config.myRole, t = config.roomKey) {
     }
   } catch (e) {}
   let a = 2166136261;
-  for (let e = 0; e < n.length; e++)
-    ((a ^= n.charCodeAt(e)), (a = Math.imul(a, 16777619)));
+  for (let r = 0; r < n.length; r++)
+    ((a ^= n.charCodeAt(r)), (a = Math.imul(a, 16777619)));
   return `duocall2-${(a >>> 0).toString(36)}-${e}`;
 }
 
@@ -3378,19 +3378,18 @@ async function startCall(e = !1) {
     if (currentCall || peer !== a || !peerReady || activeCallId !== t)
       throw new Error("Call state changed while getting media");
     let c = await waitForControlConnection(i, 1500);
+    // Always send the background push so the native listener can ring even
+    // when the callee's WebView is alive but suspended in the background.
+    const pushSent = await notifyRemoteCall(t, e);
+    if (currentCall || peer !== a || !peerReady || activeCallId !== t)
+      throw new Error("Call state changed while sending notification");
     if (!c || !c.open) {
-      const n = await notifyRemoteCall(t, e);
-      if (currentCall || peer !== a || !peerReady || activeCallId !== t)
-        throw new Error("Call state changed while sending notification");
-      if (
-        ((c && c.open) ||
-          (c = await waitForTargetOnline(
-            i,
-            n ? 3e4 : 7e3,
-            () => callCancelled,
-          )),
-        n && (!c || !c.open))
-      ) {
+      c = await waitForTargetOnline(
+        i,
+        pushSent ? 3e4 : 7e3,
+        () => callCancelled,
+      );
+      if (pushSent && (!c || !c.open)) {
         if (currentCall || peer !== a || !peerReady || activeCallId !== t)
           throw new Error("Call state changed while waiting for answer");
         return void endCall(!0, "No answer", { notifyRemote: !1 });
