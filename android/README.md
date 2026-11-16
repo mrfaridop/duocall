@@ -105,6 +105,37 @@ This is intentionally **not** FCM: no Firebase/Google Play Services dependency,
 and the push system already exists in the web app. The ntfy topic is public, so
 the room key must remain private.
 
+## Online/offline presence (native MQTT)
+
+The web app detects presence through a PeerJS data connection. That dies when
+Android backgrounds the WebView, so the APK tracks presence natively instead:
+
+- `NativePresence` lives inside `PresenceService` and keeps an MQTT 3.1.1
+  connection (QoS 0, clean session) to a public broker
+  (`broker.emqx.io`, then `broker.hivemq.com`, then `test.mosquitto.org`).
+- Topic prefix: `duocall/<roomHash>/p/`, where `roomHash` is the first 16 hex
+  chars of `SHA-256("duocall-presence-v2:<room>")`. Both phones compute it from
+  the room key, so no extra pairing step is needed.
+- On connect it publishes a **retained** `{"online":true,...}` to its own topic
+  and registers a retained **Last-Will** `{"online":false,...}`. When the TCP
+  session dies (network loss, process kill, reboot), the broker publishes the
+  will immediately, so offline is real and fast.
+- It subscribes to `duocall/<roomHash>/p/+` and treats the other device's state
+  as the partner's presence. Nothing is written every few seconds, so there is
+  no daily message quota to burn (unlike ntfy heartbeats, which would exceed
+  ntfy.sh's 250 messages/day free limit).
+- `MqttMini` is a small hand-written MQTT client (packets: CONNECT, PUBACK-free
+  QoS0 PUBLISH, SUBSCRIBE, PINGREQ) because this build has no Gradle/Maven
+  dependencies.
+- The result reaches the page through `window.DuoCallNativePresence(online)`.
+  The page combines both sources: while visible, online wins if **either** the
+  web or native presence reports online; in the background only native presence
+  is used. This prevents the APK from showing "offline" while the web page still
+  sees the partner.
+- Settings `Push: ...` appends `presence ON · online/offline · broker · seen ...`
+  for diagnostics; tapping the offline status row forces an immediate retained
+  refresh.
+
 Limitations:
 
 - A Settings **Force stop** still blocks everything until the app is opened.

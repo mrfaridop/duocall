@@ -1338,15 +1338,15 @@ let presenceEnabled = !1,
   presencePingAt = 0,
   partnerOnline = !1;
 let nativePresenceAvailable = !1,
-  applyingNativePresence = !1;
+  nativePresenceSeen = !1,
+  nativePartnerOnline = !1,
+  webPartnerOnline = null;
 function partnerRoleName() {
   return "user1" === config.myRole ? "user2" : "user1";
 }
-function setPartnerOnline(e) {
-  // In the APK the native service tracks presence over ntfy and is the single
-  // source of truth: the PeerJS presence dies whenever the WebView is
-  // backgrounded, which used to flip the partner to "offline" within a second.
-  if (nativePresenceAvailable && !applyingNativePresence) return;
+// Renders the partner status row. `e` is true (online), false (offline) or
+// null (checking...).
+function applyPartnerOnline(e) {
   partnerOnline = !0 === e;
   const t = partnerRoleName();
   partnerStatusText &&
@@ -1364,6 +1364,27 @@ function setPartnerOnline(e) {
           (partnerStatusText.className = "text-[11px] text-gray-500"),
           (partnerStatusText.innerText = t + ": offline · tap retry")));
 }
+// Combine both presence sources. The PeerJS presence is accurate while the
+// page is visible; the native MQTT presence is the only one that survives
+// backgrounding. A false negative from one must never override a true from the
+// other: that is what made the APK show "offline" while the web showed online.
+function computePartnerOnline() {
+  if (!nativePresenceAvailable || !nativePresenceSeen)
+    return null === webPartnerOnline ? null : webPartnerOnline;
+  if ("visible" !== document.visibilityState)
+    return nativePartnerOnline ? !0 : !1;
+  return !!(webPartnerOnline || nativePartnerOnline);
+}
+// Web (PeerJS) presence result.
+function setPartnerOnline(e) {
+  webPartnerOnline = null === e ? null : !!e;
+  applyPartnerOnline(computePartnerOnline());
+}
+window.DuoCallNativePresence = function (e) {
+  nativePresenceSeen = !0;
+  nativePartnerOnline = !!e;
+  applyPartnerOnline(computePartnerOnline());
+};
 function refreshNativePresence() {
   const t = window.DuoCallNative;
   let available = !1;
@@ -1378,18 +1399,13 @@ function refreshNativePresence() {
   if (!available) return;
   try {
     if ("function" == typeof t.isPartnerOnlineNative) {
-      applyingNativePresence = !0;
-      setPartnerOnline(!!t.isPartnerOnlineNative());
+      nativePresenceSeen = !0;
+      nativePartnerOnline = !!t.isPartnerOnlineNative();
+      applyPartnerOnline(computePartnerOnline());
     }
   } catch (e) {
-  } finally {
-    applyingNativePresence = !1;
   }
 }
-window.DuoCallNativePresence = function (e) {
-  applyingNativePresence = !0;
-  try { setPartnerOnline(!!e); } catch (t) {} finally { applyingNativePresence = !1; }
-};
 function hasOpenPresenceConn() {
   for (const e of presenceConns) if (e && e.open) return !0;
   return !1;
@@ -10702,7 +10718,10 @@ async function debugCollect() {
       destroyed: peer && peer.destroyed ? "yes" : "no",
       socket: peer ? (peer.open ? "open" : peer.disconnected ? "disconnected" : "connecting") : "none",
       presence: !1 === presenceEnabled ? "off" : partnerOnline ? "online" : hasOpenPresenceConn() ? "connected" : "searching",
-      presenceSource: nativePresenceAvailable ? "native" : "web",
+      presenceSource: nativePresenceAvailable
+        ? "native " + (nativePartnerOnline ? "online" : "offline") +
+          " / web " + (null === webPartnerOnline ? "checking" : webPartnerOnline ? "online" : "offline")
+        : "web",
       presenceRetrySec: Math.round((Number(presenceRetryMs) || 0) / 1e3),
       chatConns: Array.from(chatConns).filter((e) => e.open).length,
       control: controlConn && controlConn.open ? "open" : "closed",
