@@ -29,7 +29,13 @@ public class PresenceService extends Service {
     public static final String CHANNEL_ID = "duocall_presence_v1";
     private static final int NOTIF_ID = 4713;
 
+    /* The service lives in this very process, so a static flag is enough to
+       skip redundant startForegroundService() calls (each one is a binder
+       round trip to ActivityManager on the main thread). */
+    private static volatile boolean sRunning = false;
+
     static void start(Context ctx) {
+        if (sRunning) return;
         Context app = ctx.getApplicationContext();
         Intent i = new Intent(app, PresenceService.class);
         try {
@@ -64,6 +70,7 @@ public class PresenceService extends Service {
             NtfyCallListener.start(this);
         } catch (Throwable ignored) {
         }
+        sRunning = true;
     }
 
     @Override
@@ -104,6 +111,7 @@ public class PresenceService extends Service {
 
     @Override
     public void onDestroy() {
+        sRunning = false;
         // No offline message here: the system can restart us (START_STICKY).
         try {
             NtfyCallListener.stop();
