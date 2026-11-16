@@ -11130,16 +11130,17 @@ setupResilienceUi();
 })();
 
 /* ===== Scroll benchmark (Settings -> Scroll benchmark) =====
-   One tap produces the numbers that decide where the lag comes from, without
-   the user having to judge anything:
+   Runs four short scroll tests and prints them in a panel on screen (not an
+   alert: the APK never overrides onJsAlert, so alert() is silently dropped).
 
-     A) the real Settings list, untouched
-     B) the same list with every effect flattened (no shadow/gradient/blur/
-        radius/animation/transition, flat dark background)
-     C) a plain text list drawn at the same resolution
+     A  the real Settings list
+     B  the same list with every effect flattened
+     C  a plain text list at the same size
+     D  the same plain text list rasterised at half resolution
 
-   C fast  => the WebView rasterises fine and the page paint is the problem.
-   C slow  => the WebView itself cannot produce frames and no CSS will fix it. */
+   D fast + C slow => the WebView is fill-rate bound and the fix is the
+   rendering resolution, not CSS. C fast + A slow => the page paint is heavy.
+   A/B/C/D all slow => the WebView itself cannot produce frames. */
 (function () {
   var btn = document.getElementById("benchBtn");
   if (!btn) return;
@@ -11155,7 +11156,7 @@ setupResilienceUi();
     'html.dc-bench-flat,html.dc-bench-flat body,html.dc-bench-flat #setupModal,' +
     'html.dc-bench-flat #setupScroll,html.dc-bench-flat [class*="bg-"]{' +
     'background:#0b141a!important;background-image:none!important}' +
-    'html.dc-bench-bare body > *:not(#dcBench){display:none!important}';
+    'html.dc-bench-bare body > *:not(#dcBench):not(#dcBenchReport){display:none!important}';
   document.head.appendChild(style);
 
   var bench = null;
@@ -11165,9 +11166,9 @@ setupResilienceUi();
     bench.id = "dcBench";
     bench.setAttribute(
       "style",
-      "position:fixed;inset:0;z-index:2147483000;overflow-y:auto;background:#0b141a;" +
+      "position:fixed;inset:0;z-index:2147483000;display:none;overflow-y:auto;background:#0b141a;" +
         "color:#e5e7eb;font:14px/1.6 system-ui,sans-serif;padding:12px;" +
-        "-webkit-overflow-scrolling:touch"
+        "-webkit-overflow-scrolling:touch;transform-origin:top left"
     );
     var html = "";
     for (var i = 0; i < 300; i++) {
@@ -11203,61 +11204,110 @@ setupResilienceUi();
     });
   };
 
+  var panel = function (text) {
+    var old = document.getElementById("dcBenchReport");
+    if (old) old.parentNode.removeChild(old);
+    var d = document.createElement("div");
+    d.id = "dcBenchReport";
+    d.setAttribute(
+      "style",
+      "position:fixed;inset:0;z-index:2147483646;background:#0b141a;color:#e5e7eb;" +
+        "padding:18px;font:13px/1.55 ui-monospace,monospace;overflow:auto;" +
+        "white-space:pre-wrap"
+    );
+    var pre = document.createElement("div");
+    pre.textContent = text;
+    var close = document.createElement("button");
+    close.textContent = "Close";
+    close.setAttribute(
+      "style",
+      "margin-top:16px;padding:10px 18px;border-radius:10px;border:1px solid #3f3f46;" +
+        "background:#27272a;color:#e5e7eb;font:14px system-ui,sans-serif"
+    );
+    close.onclick = function () {
+      d.parentNode.removeChild(d);
+    };
+    d.appendChild(pre);
+    d.appendChild(close);
+    document.body.appendChild(d);
+  };
+
   btn.addEventListener("click", function () {
     if (btn.disabled) return;
     var scroller = document.getElementById("setupScroll");
-    if (!scroller) {
-      alert("Scroll benchmark ke liye pehle Settings kholein.");
-      return;
-    }
+    if (!scroller) return;
     btn.disabled = true;
     var label = btn.innerHTML;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Benchmark chal raha hai…';
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Benchmark…';
     var root = document.documentElement;
+    var b = getBench();
     var res = {};
-    scroller.scrollTop = 0;
+    var MS = 1500;
 
-    wait(300)
+    var resetBench = function () {
+      b.style.transform = "";
+      b.style.width = "";
+      b.style.height = "";
+      b.scrollTop = 0;
+    };
+
+    scroller.scrollTop = 0;
+    wait(250)
       .then(function () {
-        return measure(scroller, 1800);
+        return measure(scroller, MS);
       })
       .then(function (fps) {
-        res.normal = fps;
+        res.a = fps;
         scroller.scrollTop = 0;
         root.classList.add("dc-bench-flat");
-        return wait(300);
+        return wait(250);
       })
       .then(function () {
-        return measure(scroller, 1800);
+        return measure(scroller, MS);
       })
       .then(function (fps) {
-        res.flat = fps;
+        res.b = fps;
         root.classList.remove("dc-bench-flat");
         root.classList.add("dc-bench-bare");
-        var b = getBench();
-        b.scrollTop = 0;
-        return wait(300).then(function () {
-          return measure(b, 1800);
+        b.style.display = "block";
+        resetBench();
+        return wait(250).then(function () {
+          return measure(b, MS);
         });
       })
       .then(function (fps) {
-        res.bare = fps;
-        root.classList.remove("dc-bench-bare");
-        alert(
+        res.c = fps;
+        b.style.transform = "scale(0.5)";
+        b.style.width = "200%";
+        b.style.height = "200%";
+        b.scrollTop = 0;
+        return wait(250).then(function () {
+          return measure(b, MS);
+        });
+      })
+      .then(function (fps) {
+        res.d = fps;
+        resetBench();
+        b.style.display = "none";
+        root.classList.remove("dc-bench-bare", "dc-bench-flat");
+        panel(
           "Scroll benchmark\n" +
             "dpr " + (window.devicePixelRatio || 1) +
             " · " + Math.round(window.innerWidth) + "x" + Math.round(window.innerHeight) +
-            "\n\nA. Settings as is:      " + res.normal + " fps\n" +
-            "B. Settings, no effects: " + res.flat + " fps\n" +
-            "C. plain text list:      " + res.bare + " fps\n\n" +
-            "DOM nodes: " + document.getElementsByTagName("*").length +
-            " · lite: " + (root.classList.contains("dc-lite") ? "on" : "off") +
-            " · apk: " + (root.classList.contains("duocall-apk") ? "on" : "off")
+            " · lite " + (root.classList.contains("dc-lite") ? "ON" : "off") +
+            " · " + (root.classList.contains("duocall-apk") ? "APK" : "web") +
+            " · DOM " + document.getElementsByTagName("*").length + " nodes\n\n" +
+            "A  settings, as is        " + res.a + " fps\n" +
+            "B  settings, no effects   " + res.b + " fps\n" +
+            "C  plain text             " + res.c + " fps\n" +
+            "D  plain text at 50%      " + res.d + " fps\n\n" +
+            "Isi screen ka screenshot bhej dein."
         );
       })
       .catch(function (e) {
         root.classList.remove("dc-bench-flat", "dc-bench-bare");
-        alert("Benchmark error: " + e);
+        b.style.display = "none";
+        panel("Benchmark error:\n" + e);
       })
       .then(function () {
         btn.disabled = false;
