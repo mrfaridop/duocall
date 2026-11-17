@@ -1,9 +1,10 @@
-const CACHE_NAME = 'duocall-v114-tvfix';
+const CACHE_NAME = 'duocall-v115-perm';
 const CORE_ASSETS = [
   './',
   './index.html',
   './app.js',
   './app.js?v=100',
+  './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
   './pip-mode.js?v=2',

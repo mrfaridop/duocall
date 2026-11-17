@@ -779,6 +779,32 @@
           <p class="text-[11px] text-gray-500 mt-1">Bluetooth mic ke liye headset ka "Phone audio" profile ON hona chahiye. Native routing sirf APK me kaam karta hai.</p>
         </div>
 
+        <!-- Mic & Camera permissions -->
+        <div class="pt-2 space-y-2 border-t border-zinc-700/60 pt-1">
+          <p class="text-[10px] text-gray-500 text-center uppercase tracking-wider mb-1">
+            Mic &amp; Camera permissions
+          </p>
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#111b21] border border-zinc-800">
+            <div class="flex items-center gap-2 min-w-0">
+              <i class="fa-solid fa-microphone text-sky-400 text-sm shrink-0"></i>
+              <span class="text-[11px] text-gray-300 truncate">Microphone</span>
+              <span id="micPermStatus" class="text-[10px] text-gray-500 truncate">checking...</span>
+            </div>
+            <button id="btnMicPerm" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] text-sky-400 font-semibold border border-zinc-700">Check / Grant</button>
+          </div>
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#111b21] border border-zinc-800">
+            <div class="flex items-center gap-2 min-w-0">
+              <i class="fa-solid fa-video text-sky-400 text-sm shrink-0"></i>
+              <span class="text-[11px] text-gray-300 truncate">Camera</span>
+              <span id="camPermStatus" class="text-[10px] text-gray-500 truncate">checking...</span>
+            </div>
+            <button id="btnCamPerm" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] text-sky-400 font-semibold border border-zinc-700">Check / Grant</button>
+          </div>
+          <p class="text-[10px] text-gray-500 text-center leading-snug">
+            Browser me prompt aaye to "Allow" karein. APK me denied ho to Android Settings → Apps → DuoCall → Permissions me allow karein.
+          </p>
+        </div>
+
         <!-- Device features -->
         <div class="pt-2 space-y-2">
           <button id="enableNotificationsBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
@@ -1344,6 +1370,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="camera-extras.js?v=2" defer></script>
+  <script src="permissions.js?v=1" defer></script>
   <script src="app.js?v=113" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
