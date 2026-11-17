@@ -1,14 +1,10 @@
 // DuoCall number directory — REGISTER (no OTP).
-// Stores a normalized phone number -> deviceId mapping in Vercel Blob.
-// The raw number is NEVER stored: only a SHA-256 hash is used as blob pathname.
-
-const crypto = require("crypto");
+// Stores number -> deviceId in Vercel Blob in PLAIN format so you can read it
+// directly in the Vercel dashboard. Pathname = digits of the number, and the
+// JSON body also contains the original number as entered.
 
 function normalize(raw) {
   return String(raw == null ? "" : raw).replace(/\D/g, "").slice(-15);
-}
-function keyFor(number) {
-  return crypto.createHash("sha256").update("duocall-num-v1:" + number).digest("hex");
 }
 function json(res, code, body) {
   res.statusCode = code;
@@ -33,22 +29,24 @@ module.exports = async (req, res) => {
     if (typeof body === "string") body = JSON.parse(body || "{}");
     if (!body || typeof body !== "object") throw new Error("bad body");
 
-    const number = normalize(body.number);
+    const rawNumber = String(body.number == null ? "" : body.number).trim();
+    const digits = normalize(rawNumber);
     const deviceId = String(body.deviceId == null ? "" : body.deviceId)
       .replace(/[^A-Za-z0-9_-]/g, "")
       .slice(0, 64);
-    if (number.length < 8) return json(res, 400, { ok: false, error: "invalid number" });
+    if (digits.length < 8) return json(res, 400, { ok: false, error: "invalid number" });
     if (!/^[A-Za-z0-9_-]{4,64}$/.test(deviceId))
       return json(res, 400, { ok: false, error: "invalid deviceId" });
 
     const blob = require("@vercel/blob");
-    const data = JSON.stringify({ deviceId, ts: Date.now() });
-    await blob.put("numbers/" + keyFor(number) + ".json", data, {
+    // PLAIN: pathname is the digits, body has the original number + deviceId.
+    const data = JSON.stringify({ number: rawNumber, deviceId, ts: Date.now() });
+    await blob.put("numbers/" + digits + ".json", data, {
       access: "private",
       addRandomSuffix: false,
       allowOverwrite: true,
     });
-    return json(res, 200, { ok: true });
+    return json(res, 200, { ok: true, digits });
   } catch (e) {
     return json(res, 500, { ok: false, error: String(e && e.message || e) });
   }
