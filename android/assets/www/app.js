@@ -256,6 +256,9 @@ let config = {
   // are device IDs now (not <room>-<role>), so there is no ID collision and no
   // user1/user2 auto-swap "search". Roles stay internal only for push topics.
   friendId: "",
+  // NUMBER CALLING: this phone's own number, registered to the directory so
+  // friends can call by number. Verified by neither OTP nor anything else.
+  myNumber: "",
   studioAudio: !1,
   hdVoiceSeq: 0,
   hdVoiceTs: 0,
@@ -321,6 +324,12 @@ const p2pStatusDot = document.getElementById("p2pStatusDot"),
   friendPairCode = document.getElementById("friendPairCode"),
   pairFriendBtn = document.getElementById("pairFriendBtn"),
   pairStatus = document.getElementById("pairStatus"),
+  dialNumberInput = document.getElementById("dialNumberInput"),
+  dialNumberBtn = document.getElementById("dialNumberBtn"),
+  dialNumberHint = document.getElementById("dialNumberHint"),
+  myNumberInput = document.getElementById("myNumberInput"),
+  registerNumberBtn = document.getElementById("registerNumberBtn"),
+  numberRegStatus = document.getElementById("numberRegStatus"),
   saveSetupBtn = document.getElementById("saveSetupBtn"),
   shareLinkBtn = document.getElementById("shareLinkBtn"),
   btnSimulateIncoming = document.getElementById("btnSimulateIncoming"),
@@ -445,6 +454,7 @@ function loadSavedConfig() {
       "auto" === e.roleSource && (config.roleSource = "auto"),
       e.roomKey && (config.roomKey = sanitizeRoomKey(e.roomKey)),
       "string" == typeof e.friendId && (config.friendId = e.friendId),
+      "string" == typeof e.myNumber && (config.myNumber = e.myNumber),
       "boolean" == typeof e.studioAudio && (config.studioAudio = e.studioAudio),
       "number" == typeof e.hdVoiceSeq && (config.hdVoiceSeq = e.hdVoiceSeq),
       "number" == typeof e.hdVoiceTs && (config.hdVoiceTs = e.hdVoiceTs),
@@ -5320,6 +5330,78 @@ function pairWithFriend() {
     }
   } catch (e) {}
 }
+/* ---- NUMBER CALLING (no OTP, Vercel Blob directory) --------------------- */
+function refreshNumberUI() {
+  try {
+    if (myNumberInput) myNumberInput.value = config.myNumber || "";
+    if (numberRegStatus) {
+      numberRegStatus.innerText = config.myNumber
+        ? "Registered: " + config.myNumber
+        : "Number register karne par friend aapko number se call kar sakta hai.";
+    }
+    if (dialNumberHint) {
+      dialNumberHint.innerText = config.myNumber
+        ? "Apna number: " + config.myNumber
+        : "Pehle Setup me apna number register karein.";
+    }
+  } catch (e) {}
+}
+async function registerMyNumber() {
+  const num = (myNumberInput && myNumberInput.value || "").trim();
+  if (num.replace(/\D/g, "").length < 8) {
+    if (numberRegStatus) numberRegStatus.innerText = "Galat number — 8+ digits daalein.";
+    return;
+  }
+  if (numberRegStatus) numberRegStatus.innerText = "Register ho raha hai...";
+  try {
+    const r = await fetch("/api/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number: num, deviceId: getDeviceId() }),
+    });
+    const d = await r.json();
+    if (d && d.ok) {
+      config.myNumber = num;
+      saveConfig();
+      refreshNumberUI();
+      if (numberRegStatus) numberRegStatus.innerText = "✅ Registered: " + num;
+      showToast("Number register ho gaya ✅");
+    } else {
+      if (numberRegStatus) numberRegStatus.innerText = "Register fail — dobara try karein.";
+    }
+  } catch (e) {
+    if (numberRegStatus) numberRegStatus.innerText = "Network error — dobara try karein.";
+  }
+}
+async function callByNumber() {
+  const num = (dialNumberInput && dialNumberInput.value || "").trim();
+  if (num.replace(/\D/g, "").length < 8) {
+    showToast("Friend ka number daalein");
+    return;
+  }
+  if (dialNumberHint) dialNumberHint.innerText = "Number dhoondh rahe hain...";
+  try {
+    const r = await fetch("/api/lookup?number=" + encodeURIComponent(num));
+    const d = await r.json();
+    if (d && d.ok && d.found && d.deviceId) {
+      if (d.deviceId === getDeviceId()) {
+        showToast("Ye aapka apna number hai");
+        return;
+      }
+      config.friendId = d.deviceId;
+      saveConfig();
+      refreshPairUI();
+      if (dialNumberHint) dialNumberHint.innerText = "Calling " + num + "...";
+      startCall(!1);
+    } else {
+      if (dialNumberHint) dialNumberHint.innerText = "Number registered nahi hai";
+      showToast("Ye number DuoCall par registered nahi hai");
+    }
+  } catch (e) {
+    if (dialNumberHint) dialNumberHint.innerText = "Lookup fail";
+    showToast("Number lookup fail — internet check karein");
+  }
+}
 function chatStoreKey() {
   return `${CHAT_KEY_PREFIX}:${config.roomKey}`;
 }
@@ -9242,6 +9324,11 @@ function skipMusicSeconds(e) {
   shareLinkBtn.addEventListener("click", copyInviteLink),
   copyPairCodeBtn && copyPairCodeBtn.addEventListener("click", copyPairCode),
   pairFriendBtn && pairFriendBtn.addEventListener("click", pairWithFriend),
+  registerNumberBtn && registerNumberBtn.addEventListener("click", registerMyNumber),
+  dialNumberBtn && dialNumberBtn.addEventListener("click", callByNumber),
+  dialNumberInput && dialNumberInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") callByNumber();
+  }),
   historyBtn.addEventListener("click", () => {
     (renderHistory(),
       historyModal.classList.remove("hidden"),
@@ -9640,6 +9727,7 @@ function resumeAudioContexts() {
       refreshNativeAudioStatus(),
       dcShowApkVersion(),
       refreshPairUI(),
+      refreshNumberUI(),
       focusTvOverlay(setupModal, closeSetupModal));
   }),
   closeSetupModal.addEventListener("click", () =>
@@ -9781,6 +9869,7 @@ function resumeAudioContexts() {
   window.addEventListener("load", () => {
     (checkUrlParams(),
       refreshPairUI(),
+      refreshNumberUI(),
       loadMusicState(),
       renderMusicQueue(),
       updateMusicNowPlaying(),
