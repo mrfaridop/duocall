@@ -247,6 +247,13 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        // Honour <meta name="viewport" content="width=device-width"> so the
+        // APK gets a real mobile layout viewport (~device width) instead of
+        // WebView's default ~980px desktop viewport, which made the page look
+        // like a wide/TV layout on phones.
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setInitialScale(0);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");

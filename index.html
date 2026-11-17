@@ -449,14 +449,21 @@
             document.documentElement.classList.add("dc-lite");
           }
         } catch (e) {}
-        var tv = /SmartTV|Tizen|WebOS|Web0S|NetCast|BRAVIA|AFT|Android TV|Google TV|HbbTV|Opera TV|Roku|Xbox|PlayStation|CrKey|\bTV\b/i.test(ua);
+        // Broader TV signals: many smart-TV browsers do not match the classic
+        // UA tokens, and some report a small CSS viewport (so width >= 900
+        // never fires). screen.* is the physical panel size and is a reliable
+        // TV signal even when innerWidth is scaled down by the browser.
+        var tv = /SmartTV|Tizen|WebOS|Web0S|NetCast|BRAVIA|AFT|Android TV|Google TV|HbbTV|Opera TV|Roku|Xbox|PlayStation|CrKey|\bTV\b|Television|CE-HTML|Kylo|Espial|Viera|Aquos|Hisense|Vizio|Panasonic|Philips|LG |Samsung/i.test(ua);
         var noPointer = !!(window.matchMedia && window.matchMedia("(pointer: none)").matches);
+        var bigPanel =
+          (window.screen && (screen.width || 0) >= 1000) ||
+          (window.screen && (screen.height || 0) >= 900);
         var apply = function () {
           var width = Math.max(
             window.innerWidth || 0,
             document.documentElement.clientWidth || 0
           );
-          if (tv || noPointer || width >= 900) {
+          if (tv || noPointer || bigPanel || width >= 900) {
             document.documentElement.classList.add("tv-mode");
           } else {
             document.documentElement.classList.remove("tv-mode");
