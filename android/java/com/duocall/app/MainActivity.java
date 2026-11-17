@@ -253,7 +253,6 @@ public class MainActivity extends Activity {
         // like a wide/TV layout on phones.
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
-        s.setInitialScale(0);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");
