@@ -739,8 +739,9 @@
       </div>
 
       <div class="mt-4 space-y-4">
-        <!-- Identity Toggle: Me vs Friend -->
-        <div>
+        <!-- DIRECT-CALL: roles/room hidden — pairing is via the invite link
+             (friend's device ID). Kept in DOM for backward compatibility. -->
+        <div class="hidden">
           <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Preferred Identity on this device</label>
           <div class="grid grid-cols-2 gap-2 mt-1.5 p-1 bg-[#111b21] rounded-2xl border border-zinc-800">
             <button id="roleMeBtn" class="py-2.5 rounded-xl text-xs font-bold transition bg-emerald-600 text-white">
@@ -756,8 +757,8 @@
           </label>
         </div>
 
-        <!-- Shared Secret Room Key -->
-        <div>
+        <!-- Shared Secret Room Key (internal push topics only; hidden in direct-call) -->
+        <div class="hidden">
           <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Shared Private Room Key</label>
           <input type="text" id="sharedRoomKey" value="secret-call-room-99" class="w-full mt-1.5 px-3 py-2.5 bg-[#111b21] border border-zinc-700 rounded-xl text-sm focus:outline-none focus:border-emerald-500 font-mono text-emerald-400" placeholder="e.g. secret-room-123">
           <p class="text-[11px] text-gray-400 mt-1">Dono phone par same room key honi chahiye. Room key ko password ki tarah sirf apne friend ke saath share karein.</p>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v118-mqttcall';
+const CACHE_NAME = 'duocall-v119-directcall';
 const CORE_ASSETS = [
   './',
   './index.html',

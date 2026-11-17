@@ -252,6 +252,10 @@ let config = {
   autoRole: !0,
   roleSource: "manual",
   roomKey: "secret-call-room-99",
+  // DIRECT-CALL (Option B): the paired friend's persistent device ID. Peer IDs
+  // are device IDs now (not <room>-<role>), so there is no ID collision and no
+  // user1/user2 auto-swap "search". Roles stay internal only for push topics.
+  friendId: "",
   studioAudio: !1,
   hdVoiceSeq: 0,
   hdVoiceTs: 0,
@@ -435,6 +439,7 @@ function loadSavedConfig() {
       "boolean" == typeof e.autoRole && (config.autoRole = e.autoRole),
       "auto" === e.roleSource && (config.roleSource = "auto"),
       e.roomKey && (config.roomKey = sanitizeRoomKey(e.roomKey)),
+      "string" == typeof e.friendId && (config.friendId = e.friendId),
       "boolean" == typeof e.studioAudio && (config.studioAudio = e.studioAudio),
       "number" == typeof e.hdVoiceSeq && (config.hdVoiceSeq = e.hdVoiceSeq),
       "number" == typeof e.hdVoiceTs && (config.hdVoiceTs = e.hdVoiceTs),
@@ -462,9 +467,13 @@ function checkUrlParams() {
   loadSavedConfig();
   const e = new URLSearchParams(window.location.search),
     t = e.get("role"),
-    a = e.get("room");
+    a = e.get("room"),
+    f = e.get("friend");
   (("user1" !== t && "user2" !== t) || (config.myRole = t),
     a && (config.roomKey = sanitizeRoomKey(a)),
+    // DIRECT-CALL: an invite link carries the sharer's device ID. Pair with it
+    // directly instead of deriving a peer ID from room+role.
+    f && /^[A-Za-z0-9_-]{4,64}$/.test(f) && (config.friendId = f),
     saveConfig(),
     syncNativePushTopic(),
     (sharedRoomKey.value = config.roomKey),
@@ -836,7 +845,10 @@ async function notifyRemoteCall(e, t) {
     const i = "user1" === config.myRole ? "user2" : "user1",
       n = await getPushTopic(i),
       c = new URL(window.location.origin + window.location.pathname);
-    (c.searchParams.set("role", i),
+    // DIRECT-CALL: notification click carries my device ID so the callee can
+    // pair to me instantly even on a fresh install.
+    (c.searchParams.set("friend", getDeviceId()),
+      c.searchParams.set("role", i),
       c.searchParams.set("room", config.roomKey),
       c.searchParams.set("incoming", e),
       t && c.searchParams.set("video", "1"));
@@ -1240,11 +1252,14 @@ function stopVisualizer() {
     pulseEffect.classList.remove("voice-pulse"));
 }
 function getMyPeerId() {
-  return `${config.roomKey}-${config.myRole}`;
+  // DIRECT-CALL: unique per install — no two devices can ever collide, so no
+  // unavailable-id and no user1/user2 auto-swap "search".
+  return getDeviceId();
 }
 function getTargetPeerId() {
-  const e = "user1" === config.myRole ? "user2" : "user1";
-  return `${config.roomKey}-${e}`;
+  // DIRECT-CALL: the paired friend's device ID (learned from the invite link
+  // or from an incoming connection). Empty until paired.
+  return config.friendId || "";
 }
 function makeCallId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1304,6 +1319,8 @@ function flushControlOutbox() {
   });
 }
 async function waitForControlConnection(e, t = 2200) {
+  // DIRECT-CALL: no friend paired yet — can't open a control connection.
+  if (!e) return null;
   if (controlConn && controlConn.open && controlConn.peer === e)
     return controlConn;
   if (controlConn) {
@@ -1484,6 +1501,8 @@ function setPartnerPresenceConn(e) {
   (e.on("close", a), e.on("error", a), e.open && t());
 }
 function ensurePresenceConnection() {
+  // DIRECT-CALL: no friend paired yet — wait for the invite link.
+  if (!getTargetPeerId()) return !1;
   if (!presenceEnabled || !peer || !peerReady) return !1;
   if (hasOpenPresenceConn()) return !0;
   if (presenceProbeActive && Date.now() - presenceProbeAt < 7e3) return !1;
@@ -1727,8 +1746,12 @@ function initPeer() {
       if (peer === t) {
         ((peerReady = !0),
           (p2pStatusDot.className = "w-2 h-2 rounded-full bg-emerald-500"),
-          (p2pStatusText.innerText = `Online (${config.myRole})`),
-          showToast("Connected to P2P network"));
+          (p2pStatusText.innerText = config.friendId
+            ? "Online · Direct"
+            : "Online · friend invite bhejein"),
+          showToast(config.friendId
+            ? "Connected — friend paired (direct)"
+            : "Connected — 'Copy Invite Link' se friend ko add karein"));
         try {
           markRoleSuccess();
         } catch (e) {}
@@ -1808,11 +1831,21 @@ function initPeer() {
         } catch (e) {}
         return;
       }
+      // DIRECT-CALL: learn the friend's device ID from any connection they
+      // open. This pairs both sides symmetrically (each learns the other).
+      if (e.peer && /^[A-Za-z0-9_-]{4,64}$/.test(e.peer) && e.peer !== getMyPeerId()) {
+        if (!config.friendId) {
+          config.friendId = e.peer;
+          try {
+            saveConfig();
+          } catch (err) {}
+        }
+      }
       const a = e.metadata || {};
-      if ("duocall-presence" !== a.app || a.room !== config.roomKey)
-        if ("duocall-chat" !== a.app || a.room !== config.roomKey)
-          if ("duocall-control" === a.app && a.room === config.roomKey)
-            setControlConnection(e);
+      // DIRECT-CALL: room no longer gates pairing; only the app tag matters.
+      if ("duocall-presence" !== a.app)
+        if ("duocall-chat" !== a.app)
+          if ("duocall-control" === a.app) setControlConnection(e);
           else
             try {
               e.close();
@@ -1827,7 +1860,15 @@ function initPeer() {
         } catch (e) {}
         return;
       }
-      if (e.peer !== getTargetPeerId()) {
+      // DIRECT-CALL: accept the call from our paired friend, and learn their ID
+      // if this is the very first contact (friendId not saved yet).
+      if (e.peer && !config.friendId && /^[A-Za-z0-9_-]{4,64}$/.test(e.peer)) {
+        config.friendId = e.peer;
+        try {
+          saveConfig();
+        } catch (err) {}
+      }
+      if (getTargetPeerId() && e.peer !== getTargetPeerId()) {
         try {
           e.close();
         } catch (e) {}
@@ -3584,6 +3625,9 @@ function cancelOutgoingCall() {
 }
 async function startCall(e = !1) {
   if (isStartingCall) return void showToast("Cancelling call...");
+  // DIRECT-CALL: must be paired with a friend before calling.
+  if (!getTargetPeerId())
+    return void showToast("Pehle friend ka invite link kholein — phir call karein");
   if (!peer || !peerReady)
     return void showToast("Still connecting to P2P network...");
   if (currentCall)
@@ -5207,7 +5251,9 @@ function legacyCopy(e) {
 }
 async function copyInviteLink() {
   const e = "user1" === config.myRole ? "user2" : "user1",
-    t = `${window.location.href.split("?")[0].split("#")[0]}?role=${e}&room=${encodeURIComponent(config.roomKey)}`;
+    // DIRECT-CALL: carry my device ID as `friend` so the other phone pairs
+    // directly to me. role/room kept for backward compatibility / push topics.
+    t = `${window.location.href.split("?")[0].split("#")[0]}?friend=${encodeURIComponent(getDeviceId())}&role=${e}&room=${encodeURIComponent(config.roomKey)}`;
   try {
     if (navigator.clipboard && window.isSecureContext)
       await navigator.clipboard.writeText(t);
@@ -5346,6 +5392,8 @@ function openChatConn() {
 async function ensureChatConnection(e = 3e3) {
   const t = openChatConn();
   if (t) return ((chatConn = t), t);
+  // DIRECT-CALL: no friend paired yet — nothing to connect to.
+  if (!getTargetPeerId()) return null;
   if (!peer || !peerReady) return null;
   if (chatConns.size >= 4)
     return (await new Promise((e) => setTimeout(e, 600)), openChatConn());
@@ -11079,7 +11127,20 @@ function schedulePeerRestart(e) {
     }, Math.max(50, Number(e) || 250))));
 }
 function handleRoleConflict(e) {
-  if (e !== peer || roleRecoveryTimer) return;
+  // DIRECT-CALL: peer IDs are unique device IDs, so role collisions cannot
+  // happen. Never run the old user1<->user2 auto-swap "search" loop again.
+  if (e !== peer) return;
+  if (peer === e) {
+    try {
+      e.destroy();
+    } catch (err) {}
+  }
+  peer = null;
+  peerReady = !1;
+  p2pStatusDot && (p2pStatusDot.className = "w-2 h-2 rounded-full bg-amber-500 animate-pulse");
+  p2pStatusText && (p2pStatusText.innerText = "Reconnecting...");
+  schedulePeerRestart(1200);
+  return;
   if (peerRestartTimer && (clearTimeout(peerRestartTimer), (peerRestartTimer = null)), !1 === config.autoRole)
     return (
       (peerReady = !1),
