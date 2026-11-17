@@ -27,7 +27,7 @@ import android.os.IBinder;
 public class PresenceService extends Service {
 
     public static final String CHANNEL_ID = "duocall_presence_v1";
-    private static final int NOTIF_ID = 4713;
+    private static final int NOTIF_ID = 4716;
 
     /* The service lives in this very process, so a static flag is enough to
        skip redundant startForegroundService() calls (each one is a binder

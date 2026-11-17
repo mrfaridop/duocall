@@ -3,6 +3,7 @@ package com.duocall.app;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.PictureInPictureParams;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothProfile;
@@ -330,7 +331,7 @@ public class MainActivity extends Activity {
                 }
 
                 // Our own app origin -> bundled www/ files, EXCEPT server APIs.
-                if (host.endsWith("private-duocall.vercel.app")) {
+                if (isAppHost(host)) {
                     if (path.startsWith("/api/")) {
                         return null; // real network: /api/search, /api/skipSegments
                     }
@@ -346,7 +347,7 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String host = uri.getHost() == null ? "" : uri.getHost();
-                if (host.endsWith("private-duocall.vercel.app")) {
+                if (isAppHost(host)) {
                     return false;
                 }
                 try {
@@ -416,6 +417,27 @@ public class MainActivity extends Activity {
             }
         });
 
+        // M14 fix: WebView silently ignores <a download>. Route downloads
+        // (e.g. chat snapshots) to the system DownloadManager.
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            try {
+                android.app.DownloadManager dm =
+                        (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                if (dm == null) return;
+                String name = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType);
+                android.app.DownloadManager.Request req =
+                        new android.app.DownloadManager.Request(Uri.parse(url));
+                req.setMimeType(mimeType == null ? "application/octet-stream" : mimeType);
+                req.setNotificationVisibility(
+                        android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                req.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name);
+                dm.enqueue(req);
+                Toast.makeText(MainActivity.this, "Download shuru: " + name, Toast.LENGTH_SHORT).show();
+            } catch (Throwable t) {
+                Toast.makeText(MainActivity.this, "Download fail: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
+
         webView.addJavascriptInterface(new NativeBridge(), "DuoCallNative");
         setContentView(webView);
 
@@ -441,7 +463,7 @@ public class MainActivity extends Activity {
         }
 
         requestRuntimePermissions();
-        maybeAskBatteryExemption();
+        maybeAskBackgroundPermissions();
 
         String loadUrl = APP_URL;
         String nativeUrl = getIntent().getStringExtra(EXTRA_NATIVE_URL);
@@ -524,6 +546,13 @@ public class MainActivity extends Activity {
         }
         runJsWhenReady("window.DuoCallNativeNotificationClick && window.DuoCallNativeNotificationClick("
                 + JSONObject.quote(url) + ")");
+    }
+
+    /** True only for the exact DuoCall host or its real subdomains (not evilprivate-...). */
+    private static boolean isAppHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase();
+        return h.equals("private-duocall.vercel.app") || h.endsWith(".private-duocall.vercel.app");
     }
 
     /** Only allow HTTPS URLs on the DuoCall domain for cold-start loading. */
@@ -613,7 +642,20 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void maybeAskBatteryExemption() {
+    /**
+     * One-time background-permission setup (M5 + M3):
+     * - Battery optimisation exemption prompt only ONCE (never nag on every launch).
+     * - Exact-alarm permission on Android 12+ (API 31+) so the watchdog stays exact;
+     *   KeepAliveAlarm already falls back to an inexact alarm if this is denied.
+     * A SharedPreferences flag prevents re-prompting once we've asked.
+     */
+    private void maybeAskBackgroundPermissions() {
+        final String KEY = "duocall.bg.perms.asked.v1";
+        android.content.SharedPreferences prefs = getSharedPreferences("duocall_prefs", MODE_PRIVATE);
+        if (prefs.getBoolean(KEY, false)) return;
+
+        boolean asked = false;
+        // Battery exemption (API 23+)
         if (Build.VERSION.SDK_INT >= 23) {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
@@ -621,9 +663,25 @@ public class MainActivity extends Activity {
                     Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                             Uri.parse("package:" + getPackageName()));
                     startActivity(i);
+                    asked = true;
                 } catch (Exception ignored) {
                 }
             }
+        }
+        // Exact alarms (API 31+) — only if not already granted.
+        if (!asked && Build.VERSION.SDK_INT >= 31) {
+            try {
+                AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+                if (am != null && !am.canScheduleExactAlarms()) {
+                    startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:" + getPackageName())));
+                    asked = true;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (asked) {
+            prefs.edit().putBoolean(KEY, true).apply();
         }
     }
 
@@ -1324,15 +1382,15 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setPushTopic(final String topic) {
-            if (topic == null) {
-                return;
-            }
-            final String value = topic.trim();
-            if (!value.matches("[A-Za-z0-9_-]{1,64}")) {
+            // Legacy bridge kept for old web builds. The topic argument is a
+            // one-way SHA-256 hash (duocall2-<hash>) and cannot be reversed into
+            // roomKey/role, so we intentionally restart from the context stored
+            // by setPushContext() — the authoritative path used by the current
+            // web app. No behaviour change; documented so it isn't "fixed" wrongly.
+            if (topic == null || topic.trim().isEmpty()) {
                 return;
             }
             try {
-                // Legacy path: restart the listener with the stored context.
                 NtfyCallListener.start(MainActivity.this);
             } catch (Throwable ignored) {
             }

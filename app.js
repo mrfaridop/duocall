@@ -2685,6 +2685,19 @@ function setupSwipeAnswer() {
             : a > 70 && declineIncomingCall("Call declined"));
       },
       { passive: !0 },
+    ),
+    // M13 fix: a cancelled gesture (lock screen, notification, multi-touch)
+    // must reset state without accepting/declining. Otherwise the stale
+    // start/end values can trigger a wrong action on the next touchend.
+    incomingCallModal.addEventListener(
+      "touchcancel",
+      () => {
+        e = null;
+        t = null;
+        swipeHint &&
+          ((swipeHint.style.opacity = ""), (swipeHint.style.transform = ""));
+      },
+      { passive: !0 },
     ));
 }
 const CAMERA_QUALITY_PRESETS = {
@@ -3600,6 +3613,12 @@ async function startCall(e = !1) {
       setupCallEvents(o, e, !0),
       startOutgoingTimeout(o));
   } catch (e) {
+    // M8 fix: always release the native call state on any failure path.
+    // Previously the "currentCall" and "state changed" branches left
+    // setCallActive(true) stuck, blocking background ring/presence logic.
+    try {
+      notifyNativeCallState(!1);
+    } catch (ignored) {}
     (console.error("Start call failed:", e),
       currentCall
         ? (stopLocalMedia(),
@@ -9630,7 +9649,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=100")
+          .register("./sw.js?v=115")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

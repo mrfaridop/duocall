@@ -33,6 +33,13 @@ function putCache(key, data) {
 
 function rateLimited(ip) {
   const now = Date.now();
+  // M10 fix: prune expired buckets so the map cannot grow without bound
+  // under rotating client IPs.
+  if ((rateBuckets.size & 63) === 0 && rateBuckets.size > 64) {
+    for (const [k, v] of rateBuckets) {
+      if (now - v.start > 60 * 1000) rateBuckets.delete(k);
+    }
+  }
   const bucket = rateBuckets.get(ip);
   if (!bucket || now - bucket.start > 60 * 1000) {
     rateBuckets.set(ip, { start: now, count: 1 });
@@ -104,8 +111,21 @@ function mapItems(data) {
   return items;
 }
 
+// M10 fix: restrict CORS to the DuoCall origin instead of "*". The web app,
+// TV browser and APK WebView all load from the same Vercel host, so this stays
+// same-origin; localhost is allowed for local development only.
+const ALLOWED_ORIGINS = new Set([
+  "https://private-duocall.vercel.app",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+]);
+
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  const origin = (req.headers && req.headers.origin) || "";
+  if (ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
   res.setHeader("Cache-Control", "no-store");
 
   const q = ((req.query && req.query.q) || "").toString().trim();
