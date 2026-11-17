@@ -151,11 +151,18 @@ echo "==> aapt2 compile resources"
 "$BT/aapt2" compile --dir "$PROJ/res" -o "$OUT/res.zip"
 
 echo "==> aapt2 link"
+# -A bundles the offline web assets (www/ + vendor/) into the APK so the app
+# is self-contained (Phase 1 native-first). Absent dir is harmless on older builds.
+AAPT_ASSETS=()
+if [ -d "$PROJ/assets" ]; then
+  AAPT_ASSETS=(-A "$PROJ/assets")
+fi
 "$BT/aapt2" link \
   -o "$OUT/base.apk" \
   -I "$AJAR" \
   --manifest "$PROJ/AndroidManifest.xml" \
   -R "$OUT/res.zip" \
+  "${AAPT_ASSETS[@]}" \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
   --auto-add-overlay

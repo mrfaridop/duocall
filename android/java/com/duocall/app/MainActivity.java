@@ -29,10 +29,13 @@ import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+
+import java.io.InputStream;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -141,6 +144,33 @@ public class MainActivity extends Activity {
             }
         }
     };
+
+    /** PHASE 1: serve a bundled APK asset as a WebResourceResponse, or null if absent. */
+    private WebResourceResponse assetResponse(String assetPath, String mime) {
+        try {
+            InputStream in = getAssets().open(assetPath);
+            WebResourceResponse r = new WebResourceResponse(mime, "utf-8", in);
+            return r;
+        } catch (Exception e) {
+            return null; // asset missing -> caller falls back to real network
+        }
+    }
+
+    /** MIME guess for bundled www/ files (interceptor needs an explicit type). */
+    private static String mimeFor(String path) {
+        String p = path.toLowerCase();
+        if (p.endsWith(".html") || p.equals("/")) return "text/html";
+        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".json") || p.endsWith(".webmanifest")) return "application/json";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".woff2")) return "font/woff2";
+        if (p.endsWith(".ttf")) return "font/ttf";
+        if (p.endsWith(".ico")) return "image/x-icon";
+        return "application/octet-stream";
+    }
 
     public static void evalJs(final String js) {
         evalJsResult(js, null);
@@ -257,6 +287,61 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");
         webView.setWebViewClient(new WebViewClient() {
+            /**
+             * PHASE 1 — native-first asset serving.
+             * The WebView still browses the real https origin (so service workers,
+             * crypto.subtle, localStorage and /api/* all work), but every STATIC
+             * file is served from the bundled assets inside the APK. Vercel/CDN
+             * are only hit for API calls and truly external URLs. This keeps the
+             * web build byte-identical while making the APK self-contained.
+             */
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String scheme = uri.getScheme();
+                String host = uri.getHost() == null ? "" : uri.getHost();
+                String path = uri.getPath() == null ? "" : uri.getPath();
+
+                // Only intercept secure http(s) loads; leave data:, blob:, etc. alone.
+                if (scheme == null || !("https".equals(scheme) || "http".equals(scheme))) {
+                    return null;
+                }
+
+                // CDN libraries -> bundled vendor files.
+                if (host.equals("cdn.tailwindcss.com")) {
+                    return assetResponse("vendor/tailwind.js", "application/javascript");
+                }
+                if (host.equals("unpkg.com") && path.contains("peerjs")) {
+                    return assetResponse("vendor/peerjs.min.js", "application/javascript");
+                }
+                if (host.equals("cdnjs.cloudflare.com") && path.contains("font-awesome")) {
+                    if (path.endsWith(".css")) {
+                        return assetResponse("vendor/fontawesome/all.min.css", "text/css");
+                    }
+                    // Font files were rewritten to the app host, so not expected here.
+                    return null;
+                }
+                if (host.equals("fonts.googleapis.com")) {
+                    return assetResponse("vendor/fonts/jakarta.css", "text/css");
+                }
+                if (host.equals("fonts.gstatic.com")) {
+                    // Legacy direct font URL -> first Jakarta face.
+                    return assetResponse("vendor/fonts/jakarta-1.ttf", "font/ttf");
+                }
+
+                // Our own app origin -> bundled www/ files, EXCEPT server APIs.
+                if (host.endsWith("private-duocall.vercel.app")) {
+                    if (path.startsWith("/api/")) {
+                        return null; // real network: /api/search, /api/skipSegments
+                    }
+                    String rel = path.equals("/") || path.isEmpty() ? "index.html" : path.substring(1);
+                    return assetResponse("www/" + rel, mimeFor(rel));
+                }
+
+                // Everything else (PeerJS cloud, ntfy, youtube, etc.) -> real network.
+                return null;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
