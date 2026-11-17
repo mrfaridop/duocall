@@ -316,6 +316,11 @@ const p2pStatusDot = document.getElementById("p2pStatusDot"),
   roleMeBtn = document.getElementById("roleMeBtn"),
   roleFriendBtn = document.getElementById("roleFriendBtn"),
   sharedRoomKey = document.getElementById("sharedRoomKey"),
+  myPairCode = document.getElementById("myPairCode"),
+  copyPairCodeBtn = document.getElementById("copyPairCodeBtn"),
+  friendPairCode = document.getElementById("friendPairCode"),
+  pairFriendBtn = document.getElementById("pairFriendBtn"),
+  pairStatus = document.getElementById("pairStatus"),
   saveSetupBtn = document.getElementById("saveSetupBtn"),
   shareLinkBtn = document.getElementById("shareLinkBtn"),
   btnSimulateIncoming = document.getElementById("btnSimulateIncoming"),
@@ -5264,6 +5269,57 @@ async function copyInviteLink() {
       showToast("Could not copy invite link"));
   }
 }
+/* ---- DIRECT-CALL pairing by code (no browser / link needed) -------------- */
+function refreshPairUI() {
+  try {
+    if (myPairCode) myPairCode.innerText = getDeviceId();
+    if (friendPairCode && config.friendId) friendPairCode.value = config.friendId;
+    if (pairStatus) {
+      pairStatus.innerText = config.friendId
+        ? "✅ Paired with " + config.friendId
+        : "Not paired — apna code bhejein aur friend ka code yahan paste karein";
+      pairStatus.className = config.friendId
+        ? "text-[11px] text-emerald-400 mt-2"
+        : "text-[11px] text-gray-400 mt-2";
+    }
+  } catch (e) {}
+}
+async function copyPairCode() {
+  const code = getDeviceId();
+  try {
+    if (navigator.clipboard && window.isSecureContext)
+      await navigator.clipboard.writeText(code);
+    else if (!legacyCopy(code)) throw new Error("copy failed");
+    showToast("My code copied — friend ko bhejein");
+  } catch (e) {
+    showToast("Copy fail: code hai " + code);
+  }
+}
+function pairWithFriend() {
+  const raw = (friendPairCode && friendPairCode.value || "").trim();
+  const code = raw.replace(/^.*friend=([A-Za-z0-9_-]+).*$/, "$1");
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(code)) {
+    showToast("Galat code — friend ka dc-... code paste karein");
+    return;
+  }
+  if (code === getDeviceId()) {
+    showToast("Ye aapka apna code hai — friend ka code daalein");
+    return;
+  }
+  config.friendId = code;
+  saveConfig();
+  refreshPairUI();
+  showToast("Paired! Ab call kar sakte hain ✅");
+  try {
+    schedulePeerRestart(200);
+  } catch (e) {}
+  try {
+    if (peer && peerReady) {
+      ensurePresenceConnection();
+      ensureChatConnection(1800);
+    }
+  } catch (e) {}
+}
 function chatStoreKey() {
   return `${CHAT_KEY_PREFIX}:${config.roomKey}`;
 }
@@ -9184,6 +9240,8 @@ function skipMusicSeconds(e) {
   btnToggleCam.addEventListener("click", toggleAudioOnly),
   btnFlipCam.addEventListener("click", flipCamera),
   shareLinkBtn.addEventListener("click", copyInviteLink),
+  copyPairCodeBtn && copyPairCodeBtn.addEventListener("click", copyPairCode),
+  pairFriendBtn && pairFriendBtn.addEventListener("click", pairWithFriend),
   historyBtn.addEventListener("click", () => {
     (renderHistory(),
       historyModal.classList.remove("hidden"),
@@ -9581,6 +9639,7 @@ function resumeAudioContexts() {
     (setupModal.classList.remove("hidden"),
       refreshNativeAudioStatus(),
       dcShowApkVersion(),
+      refreshPairUI(),
       focusTvOverlay(setupModal, closeSetupModal));
   }),
   closeSetupModal.addEventListener("click", () =>
@@ -9721,6 +9780,7 @@ function resumeAudioContexts() {
 
   window.addEventListener("load", () => {
     (checkUrlParams(),
+      refreshPairUI(),
       loadMusicState(),
       renderMusicQueue(),
       updateMusicNowPlaying(),
