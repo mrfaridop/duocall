@@ -173,7 +173,8 @@ final class NativePresence {
                                 mqtt.publish(pfx + deviceKey, onlinePayload(), true);
                                 lastOnlinePublishAt = System.currentTimeMillis();
                                 recordSelf();
-                                mqtt.subscribe(pfx + "+");
+                                // "#" covers both presence (p/) and call push (c/).
+                                mqtt.subscribe(pfx + "#");
                                 subscribeGraceUntil = System.currentTimeMillis() + SUBSCRIBE_GRACE_MS;
                                 gotPartnerState = false;
                                 lastError = "";
@@ -319,6 +320,24 @@ final class NativePresence {
         return running;
     }
 
+    /**
+     * Publish an incoming-call push to the callee's MQTT topic. Called from the
+     * JS bridge (DuoCallNative.publishMqttCall) with the ntfy-style JSON body.
+     * Returns true if the message was actually handed to a connected broker.
+     */
+    static boolean publishCall(String targetRole, String payloadJson) {
+        MqttMini m = mqtt;
+        if (!running || m == null || !m.isConnected() || prefix.isEmpty()) return false;
+        if (targetRole == null || (!"user1".equals(targetRole) && !"user2".equals(targetRole))) {
+            return false;
+        }
+        try {
+            return m.publish(prefix + "c/" + targetRole, payloadJson, false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** Force an immediate retained "online" refresh (Settings tap retry). */
     static void pingNow() {
         MqttMini m = mqtt;
@@ -363,7 +382,18 @@ final class NativePresence {
 
     private static void handleMessage(String topic, String payload) {
         if (topic == null || !topic.startsWith(prefix)) return;
-        String who = topic.substring(prefix.length());
+        String rest = topic.substring(prefix.length()); // "p/<key>" or "c/<role>"
+
+        // Incoming-call push over MQTT (alternative to ntfy.sh).
+        if (rest.startsWith("c/")) {
+            try {
+                MqttCall.handle(appContext, new org.json.JSONObject(payload));
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+
+        String who = rest;
         if (who.isEmpty() || who.indexOf('/') >= 0) return;
         if (who.equals(deviceKey)) return; // our own retained/live message
         lastSeenMessageAt = System.currentTimeMillis();

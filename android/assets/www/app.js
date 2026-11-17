@@ -843,27 +843,44 @@ async function notifyRemoteCall(e, t) {
     const o = "user1" === config.myRole ? "User 1" : "Friend",
       r = new AbortController(),
       d = getDeviceId();
-    a = setTimeout(() => r.abort(), 4e3);
-    const ok = (
-      await fetch(`${PUSH_RELAY}/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: n,
-          kind: "call",
-          callId: e,
-          title: t ? "Incoming video call" : "Incoming voice call",
-          message: `${o} is calling you on DuoCall`,
-          priority: 5,
-          tags: ["telephone_receiver"],
-          click: c.toString(),
-          deviceId: d,
-          targetRole: i,
-          room: config.roomKey,
-        }),
-        signal: r.signal,
-      })
-    ).ok;
+    const pushBody = {
+      topic: n,
+      kind: "call",
+      callId: e,
+      title: t ? "Incoming video call" : "Incoming voice call",
+      message: `${o} is calling you on DuoCall`,
+      priority: 5,
+      tags: ["telephone_receiver"],
+      click: c.toString(),
+      deviceId: d,
+      targetRole: i,
+      room: config.roomKey,
+      time: Math.floor(Date.now() / 1e3),
+    };
+
+    // In the APK, publish over the already-open MQTT connection first (no
+    // 250/day ntfy limit). The native side returns false if MQTT isn't ready,
+    // in which case we fall back to ntfy below. Both paths share callId dedup.
+    let mqttOk = !1;
+    const native = window.DuoCallNative;
+    if (native && "function" == typeof native.publishMqttCall) {
+      try {
+        mqttOk = !!native.publishMqttCall(i, JSON.stringify(pushBody));
+      } catch (err) {}
+    }
+
+    let ok = mqttOk;
+    if (!ok) {
+      a = setTimeout(() => r.abort(), 4e3);
+      ok = (
+        await fetch(`${PUSH_RELAY}/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pushBody),
+          signal: r.signal,
+        })
+      ).ok;
+    }
     if (ok) rememberPushedCall(e);
     return ok;
   } catch (e) {
@@ -884,6 +901,25 @@ function notifyRemoteCancel(callId) {
     if (!navigator.onLine || "function" != typeof fetch) return;
     const i = "user1" === config.myRole ? "user2" : "user1",
       d = getDeviceId();
+    const cancelBody = {
+      kind: "cancel",
+      callId: callId,
+      title: "Call ended",
+      message: "DuoCall call ended",
+      priority: 1,
+      deviceId: d,
+      targetRole: i,
+      room: config.roomKey,
+    };
+    // Cancel over MQTT first (APK), then ntfy fallback.
+    let mqttOk = !1;
+    const native = window.DuoCallNative;
+    if (native && "function" == typeof native.publishMqttCall) {
+      try {
+        mqttOk = !!native.publishMqttCall(i, JSON.stringify(cancelBody));
+      } catch (err) {}
+    }
+    if (mqttOk) return;
     getPushTopic(i)
       .then(function (topic) {
         if (!topic) return;
@@ -891,20 +927,11 @@ function notifyRemoteCancel(callId) {
         const timer = setTimeout(function () {
           try { ctl.abort(); } catch (e) {}
         }, 2500);
+        cancelBody.topic = topic;
         fetch(`${PUSH_RELAY}/`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            topic: topic,
-            kind: "cancel",
-            callId: callId,
-            title: "Call ended",
-            message: "DuoCall call ended",
-            priority: 1,
-            deviceId: d,
-            targetRole: i,
-            room: config.roomKey,
-          }),
+          body: JSON.stringify(cancelBody),
           signal: ctl.signal,
         })
           .catch(function () {})

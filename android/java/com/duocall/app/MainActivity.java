@@ -1431,6 +1431,22 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        /**
+         * Publish an incoming-call push over the existing MQTT connection.
+         * JS hands us the ntfy-style JSON body + the target role; native sends
+         * it to duocall/<hash>/c/<role>. Returns true when actually sent, so
+         * the web layer can decide whether it still needs the ntfy fallback.
+         */
+        @JavascriptInterface
+        public boolean publishMqttCall(final String targetRole, final String payloadJson) {
+            if (payloadJson == null || payloadJson.length() > 4096) return false;
+            try {
+                return NativePresence.publishCall(targetRole, payloadJson);
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
         /** Current partner presence tracked by the native service. */
         @JavascriptInterface
         public boolean isPartnerOnlineNative() {

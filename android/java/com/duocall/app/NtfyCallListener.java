@@ -401,6 +401,17 @@ final class NtfyCallListener {
         return lastRingLatencyMs;
     }
 
+    /* Shared dedup with the MQTT call path (MqttCall) so a single call is
+       never rung twice when both ntfy and MQTT deliver it. */
+    static String lastRungCallId() {
+        return lastRungCallId;
+    }
+
+    static void noteRung(String callId) {
+        lastRungCallId = callId == null ? "" : callId;
+        ringingCallId = lastRungCallId;
+    }
+
     private static String ago(long now, long then) {
         if (then <= 0L) {
             return "never";
