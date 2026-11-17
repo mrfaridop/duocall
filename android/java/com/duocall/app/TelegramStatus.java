@@ -38,6 +38,11 @@ final class TelegramStatus {
     private static final String PREFS = "duocall_telegram";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
 
+    /* /status command polling ------------------------------------------------ */
+    private static final long CMD_POLL_MS = 20000L;
+    private static final AtomicBoolean CMD_POLLING = new AtomicBoolean(false);
+    private static final AtomicBoolean COMMANDS_REGISTERED = new AtomicBoolean(false);
+
     private static final AtomicBoolean ONLINE_SENT = new AtomicBoolean(false);
     private static final AtomicBoolean OFFLINE_SENT = new AtomicBoolean(false);
     private static final Object LOCK = new Object();
@@ -54,7 +59,10 @@ final class TelegramStatus {
             if (ONLINE_SENT.getAndSet(true)) return;
             OFFLINE_SENT.set(false);
         }
-        sendAsync(ctx, true, null);
+        final Context app = ctx.getApplicationContext();
+        sendAsync(app, true, null);
+        startCommandPoller(app);
+        registerCommands(app);
     }
 
     static void onExited(final Context ctx) {
@@ -181,6 +189,126 @@ final class TelegramStatus {
                 }
             }
         });
+    }
+
+    /* ------------------------------------------------------------------ *
+     * Telegram /status command
+     *
+     * The always-on PresenceService calls onStarted() once per process, which
+     * starts a daemon poller. getUpdates is offset-tracked in SharedPreferences
+     * so an old /status isn't answered twice after a restart. Telegram confirms
+     * getUpdates globally per bot, so of the paired phones normally only one
+     * receives a given command anyway; that one answers using shared MQTT state.
+     * ------------------------------------------------------------------ */
+
+    private static void startCommandPoller(final Context ctx) {
+        if (!CMD_POLLING.compareAndSet(false, true)) return;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                // Give MQTT presence a few seconds to populate before the
+                // first possible /status reply.
+                sleep(8000L);
+                while (CMD_POLLING.get()) {
+                    try {
+                        pollCommands(ctx);
+                    } catch (Throwable ignored) {
+                    }
+                    sleep(CMD_POLL_MS);
+                }
+            }
+        }, "duocall-telegram-cmds");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void pollCommands(Context ctx) {
+        try {
+            pollCommandsInner(ctx);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void pollCommandsInner(Context ctx) throws Exception {
+        SharedPreferences p = prefs(ctx);
+        long offset = p.getLong("cmd_offset", 0L);
+        String json = get("getUpdates?offset=" + offset + "&limit=30&timeout=0");
+        JSONObject root = new JSONObject(json);
+        if (!root.optBoolean("ok", false)) return;
+        JSONArray updates = root.optJSONArray("result");
+        if (updates == null || updates.length() == 0) return;
+
+        long maxId = offset;
+        boolean wantsStatus = false;
+        String learnedChatId = "";
+        for (int i = 0; i < updates.length(); i++) {
+            JSONObject update = updates.optJSONObject(i);
+            if (update == null) continue;
+            long id = update.optLong("update_id", 0L);
+            if (id >= maxId) maxId = id + 1L;
+            JSONObject msg = update.optJSONObject("message");
+            if (msg == null) msg = update.optJSONObject("edited_message");
+            if (msg == null) continue;
+            JSONObject chat = msg.optJSONObject("chat");
+            if (chat != null && "private".equals(chat.optString("type"))) {
+                learnedChatId = chat.optString("id", learnedChatId);
+            }
+            String text = msg.optString("text", "");
+            if (isStatusCommand(text)) wantsStatus = true;
+        }
+        SharedPreferences.Editor ed = p.edit();
+        if (maxId > offset) ed.putLong("cmd_offset", maxId);
+        if (!learnedChatId.isEmpty() && TextUtils.isEmpty(p.getString("chat_id", ""))) {
+            ed.putString("chat_id", learnedChatId);
+        }
+        ed.apply();
+
+        if (wantsStatus) {
+            // Telegram confirms getUpdates globally per bot, so normally only
+            // one of the paired phones even receives the command. Always answer
+            // when we see it — gating on an election risks ZERO replies when the
+            // phone that received it isn't the "elected" one. The report is built
+            // from shared MQTT retained state, so it lists every device anyway.
+            String snapshot = NativePresence.statusSnapshot(ctx);
+            sendMessage(ctx, snapshot, null);
+        }
+    }
+
+    /** Matches /status and /status@YourBot, case-insensitively, ignoring args. */
+    private static boolean isStatusCommand(String text) {
+        if (text == null) return false;
+        String t = text.trim();
+        if (!t.startsWith("/")) return false;
+        int sp = t.indexOf(' ');
+        String cmd = (sp < 0 ? t : t.substring(0, sp)).toLowerCase(Locale.US);
+        int at = cmd.indexOf('@');
+        if (at >= 0) cmd = cmd.substring(0, at);
+        return "/status".equals(cmd) || "/devices".equals(cmd);
+    }
+
+    /** Register the commands so they show in Telegram's command menu. Once/process. */
+    private static void registerCommands(final Context ctx) {
+        if (!COMMANDS_REGISTERED.compareAndSet(false, true)) return;
+        IO.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String commands = "["
+                            + "{\"command\":\"status\",\"description\":\"Devices logged in to DuoCall + battery\"},"
+                            + "{\"command\":\"devices\",\"description\":\"Same as /status\"}"
+                            + "]";
+                    post("setMyCommands", "commands=" + enc(commands));
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+        }
     }
 
     private static String enc(String value) {

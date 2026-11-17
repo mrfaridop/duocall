@@ -6,6 +6,11 @@ import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import org.json.JSONObject;
 
 /**
  * Native online/offline (presence) tracker.
@@ -64,6 +69,7 @@ final class NativePresence {
     private static volatile String deviceId = "";
     private static volatile String deviceKey = "";
     private static volatile String prefix = "";
+    private static volatile android.content.Context appContext = null;
 
     private static volatile boolean partnerOnline = false;
     private static volatile boolean pushedOnce = false;
@@ -74,6 +80,27 @@ final class NativePresence {
     private static volatile boolean gotPartnerState = false;
     private static volatile long lastOnlinePublishAt = 0L;
     private static volatile String lastError = "";
+
+    /* Per-device details learned from presence payloads, used by /status.
+       Keyed by sanitized deviceKey. Guarded by DEVICES_LOCK. */
+    private static final Object DEVICES_LOCK = new Object();
+    private static final java.util.LinkedHashMap<String, DeviceInfo> DEVICES =
+            new java.util.LinkedHashMap<>();
+
+    /** Snapshot of one device as reported over MQTT presence. */
+    static final class DeviceInfo {
+        final String key;
+        String name = "";
+        int battery = -1;
+        boolean charging = false;
+        boolean online = false;
+        long seenAt = 0L;
+        String role = "";
+
+        DeviceInfo(String key) {
+            this.key = key;
+        }
+    }
 
     private NativePresence() {
     }
@@ -87,6 +114,7 @@ final class NativePresence {
 
     static void start(Context ctx, String room, String roleValue, String did) {
         final Context app = ctx.getApplicationContext();
+        appContext = app;
         final String rk = room == null ? "" : room.trim();
         final String rl = roleValue == null ? "" : roleValue.trim();
         final String id = did == null ? "" : did.trim();
@@ -133,7 +161,8 @@ final class NativePresence {
 
             String clientId = "dc" + hash.substring(0, 8) + "-" + key;
             String ownTopic = pfx + key;
-            String will = "{\"online\":false,\"deviceId\":\"" + key + "\"}";
+            String will = "{\"online\":false,\"deviceId\":\"" + key
+                    + "\",\"name\":\"" + DeviceStatus.json(DeviceStatus.name()) + "\"}";
 
             mqtt = new MqttMini(MQTT_HOSTS, MQTT_PORT, clientId, ownTopic, will,
                     new MqttMini.Listener() {
@@ -143,6 +172,7 @@ final class NativePresence {
                             try {
                                 mqtt.publish(pfx + deviceKey, onlinePayload(), true);
                                 lastOnlinePublishAt = System.currentTimeMillis();
+                                recordSelf();
                                 mqtt.subscribe(pfx + "+");
                                 subscribeGraceUntil = System.currentTimeMillis() + SUBSCRIBE_GRACE_MS;
                                 gotPartnerState = false;
@@ -195,6 +225,90 @@ final class NativePresence {
         partnerOnline = false;
         pushedOnce = false;
         gotPartnerState = false;
+        synchronized (DEVICES_LOCK) {
+            DEVICES.clear();
+        }
+    }
+
+    /** The sanitized key of this install, used to de-duplicate /status replies. */
+    static String selfDeviceKey() {
+        return deviceKey;
+    }
+
+    /**
+     * Elect one device to answer /status so both phones don't reply with the
+     * same report. The lexicographically smallest ONLINE device key wins; every
+     * device in the room sees the same retained state, so all agree on the winner.
+     */
+    static boolean isStatusResponder() {
+        String best = null;
+        synchronized (DEVICES_LOCK) {
+            for (DeviceInfo d : DEVICES.values()) {
+                if (!d.online) continue;
+                if (best == null || d.key.compareTo(best) < 0) best = d.key;
+            }
+        }
+        // If nobody is online yet, let this device answer rather than stay silent.
+        return best == null || best.equals(deviceKey);
+    }
+
+    /**
+     * Build a human-readable snapshot of every device seen in this room, sorted
+     * by name. Used only by the Telegram /status command.
+     */
+    static String statusSnapshot(Context ctx) {
+        List<DeviceInfo> list = new ArrayList<>();
+        synchronized (DEVICES_LOCK) {
+            list.addAll(DEVICES.values());
+        }
+        // Ensure our own live state is included even if MQTT is still connecting.
+        if (appContext != null && !deviceKey.isEmpty()) {
+            boolean haveSelf = false;
+            for (DeviceInfo d : list) if (d.key.equals(deviceKey)) haveSelf = true;
+            if (!haveSelf) {
+                DeviceInfo self = new DeviceInfo(deviceKey);
+                self.name = DeviceStatus.name();
+                self.battery = DeviceStatus.batteryPct(appContext);
+                self.charging = DeviceStatus.charging(appContext);
+                self.role = role;
+                self.online = true;
+                self.seenAt = System.currentTimeMillis();
+                list.add(self);
+            }
+        }
+        java.util.Collections.sort(list, (a, b) -> {
+            String an = a.name == null ? "" : a.name;
+            String bn = b.name == null ? "" : b.name;
+            int c = an.compareToIgnoreCase(bn);
+            return c != 0 ? c : a.key.compareTo(b.key);
+        });
+
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder();
+        if (list.isEmpty()) {
+            sb.append("\uD83D\uDCF1 DuoCall status\n\nNo devices have connected yet. "
+                    + "Open DuoCall on a phone once to register it.");
+            return sb.toString();
+        }
+        String stamp = new java.text.SimpleDateFormat("dd MMM, h:mm a", Locale.US)
+                .format(new java.util.Date());
+        sb.append("\uD83D\uDCF1 DuoCall devices (").append(list.size()).append(")")
+                .append(" \u00B7 ").append(stamp).append("\n");
+        for (int i = 0; i < list.size(); i++) {
+            DeviceInfo d = list.get(i);
+            String name = (d.name == null || d.name.isEmpty())
+                    ? ("Device " + d.key) : d.name;
+            sb.append("\n").append(i + 1).append(". ")
+                    .append(d.online ? "\uD83D\uDFE2" : "\uD83D\uDD34")
+                    .append(" ").append(name);
+            if (d.battery >= 0) {
+                sb.append(" \u00B7 ").append(d.battery).append("%");
+                if (d.charging) sb.append(" \u26A1");
+            }
+            sb.append("\n   ").append(d.online ? "online" : "offline")
+                    .append(" \u00B7 seen ").append(ago(now, d.seenAt));
+        }
+        return sb.toString();
     }
 
     static boolean isPartnerOnline() {
@@ -227,6 +341,7 @@ final class NativePresence {
                 if (m != null && m.isConnected() && now - lastOnlinePublishAt >= REFRESH_MS) {
                     m.publish(prefix + deviceKey, onlinePayload(), true);
                     lastOnlinePublishAt = now;
+                    recordSelf();
                 }
                 // If we subscribed but no retained partner state arrived, the
                 // partner has never been online in this room: treat as offline.
@@ -260,7 +375,53 @@ final class NativePresence {
         } else {
             partnerSeenAt = 0L;
         }
+        recordDevice(who, payload, online, lastSeenMessageAt);
         evaluate(generation);
+    }
+
+    /** Parse a presence payload into the per-device map used by /status. */
+    private static void recordDevice(String key, String payload, boolean online, long seenAt) {
+        JSONObject o = null;
+        if (payload != null) {
+            try {
+                o = new JSONObject(payload);
+            } catch (Throwable ignored) {
+            }
+        }
+        synchronized (DEVICES_LOCK) {
+            DeviceInfo d = DEVICES.get(key);
+            if (d == null) {
+                d = new DeviceInfo(key);
+                DEVICES.put(key, d);
+            }
+            if (o != null) {
+                String name = o.optString("name", "");
+                if (!name.isEmpty()) d.name = name;
+                if (o.has("bat")) d.battery = o.optInt("bat", -1);
+                d.charging = o.optBoolean("chg", false);
+                d.role = o.optString("role", d.role);
+            }
+            d.online = online;
+            d.seenAt = seenAt;
+        }
+    }
+
+    /** Record this device's own live state so /status includes us too. */
+    private static void recordSelf() {
+        if (appContext == null) return;
+        synchronized (DEVICES_LOCK) {
+            DeviceInfo d = DEVICES.get(deviceKey);
+            if (d == null) {
+                d = new DeviceInfo(deviceKey);
+                DEVICES.put(deviceKey, d);
+            }
+            d.name = DeviceStatus.name();
+            d.battery = DeviceStatus.batteryPct(appContext);
+            d.charging = DeviceStatus.charging(appContext);
+            d.role = role;
+            d.online = true;
+            d.seenAt = System.currentTimeMillis();
+        }
     }
 
     private static void evaluate(long gen) {
@@ -283,8 +444,16 @@ final class NativePresence {
     }
 
     private static String onlinePayload() {
+        // Include identity + battery so any device in the room can build a
+        // complete /status report from the retained presence messages alone.
+        int bat = appContext == null ? -1 : DeviceStatus.batteryPct(appContext);
+        boolean chg = appContext != null && DeviceStatus.charging(appContext);
+        String name = DeviceStatus.name();
         return "{\"online\":true,\"deviceId\":\"" + deviceKey
-                + "\",\"role\":\"" + role + "\",\"ts\":" + System.currentTimeMillis() + "}";
+                + "\",\"name\":\"" + DeviceStatus.json(name) + "\""
+                + ",\"bat\":" + bat
+                + ",\"chg\":" + (chg ? "true" : "false")
+                + ",\"role\":\"" + role + "\",\"ts\":" + System.currentTimeMillis() + "}";
     }
 
     /** Stable per-install key, so a restarted app reuses its presence topic. */
