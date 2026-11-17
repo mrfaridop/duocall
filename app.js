@@ -1675,6 +1675,23 @@ function initPeer() {
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:global.stun.twilio.com:3478" },
+        // TURN relay (Metered, free 500MB) — used ONLY as a fallback when a
+        // direct/STUN connection fails (CGNAT, symmetric NAT, strict firewall).
+        // WebRTC ICE prefers host + srflx candidates, so normal calls stay
+        // peer-to-peer and never touch the relay. Credentials baked from the
+        // free Metered dashboard (no card); traffic is DTLS-SRTP E2E encrypted.
+        { urls: "turn:global.relay.metered.ca:80",
+          username: "83df7bc53405c28f528cb157",
+          credential: "CHGLEU5K1W5Qzl+8" },
+        { urls: "turn:global.relay.metered.ca:80?transport=tcp",
+          username: "83df7bc53405c28f528cb157",
+          credential: "CHGLEU5K1W5Qzl+8" },
+        { urls: "turn:global.relay.metered.ca:443",
+          username: "83df7bc53405c28f528cb157",
+          credential: "CHGLEU5K1W5Qzl+8" },
+        { urls: "turns:global.relay.metered.ca:443?transport=tcp",
+          username: "83df7bc53405c28f528cb157",
+          credential: "CHGLEU5K1W5Qzl+8" },
       ],
     },
   });
