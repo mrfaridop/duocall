@@ -7296,17 +7296,39 @@ function playDirectMedia() {
   if (!e) return;
   try {
     const t = e.play();
-    t &&
-      "function" == typeof t.catch &&
+    if (t && "function" == typeof t.catch) {
       t.catch(() => {
-        ((music.playing = !1),
-          (music.bgIntent = !1),
-          syncNativeMusicState(),
-          updateMusicPlayUI(),
-          updateMusicSyncStatus(),
-          showToast("Playback blocked — play button dabao"));
+        // Autoplay blocked (user gesture expired after async meta fetch).
+        // Browsers always allow MUTED autoplay — retry muted, then show an
+        // unmute prompt. This makes proxied YouTube/Drive videos start instead
+        // of showing a dead "play button dabao" message.
+        try {
+          e.muted = true;
+          music.muted = true; // keep state consistent so volume button unmutes
+          updateMusicMuteUI && updateMusicMuteUI();
+          const t2 = e.play();
+          if (t2 && "function" == typeof t2.catch) {
+            t2.catch(() => {
+              ((music.playing = !1),
+                (music.bgIntent = !1),
+                syncNativeMusicState(),
+                updateMusicPlayUI(),
+                updateMusicSyncStatus(),
+                showToast("Playback blocked — play button dabao"));
+            });
+          }
+          showToast("Muted me shuru — volume ke liye speaker dabao");
+        } catch (err) {
+          ((music.playing = !1),
+            (music.bgIntent = !1),
+            syncNativeMusicState(),
+            updateMusicPlayUI(),
+            updateMusicSyncStatus(),
+            showToast("Playback blocked — play button dabao"));
+        }
       });
-  } catch (e) {
+    }
+  } catch (err) {
     showToast("Playback blocked — play button dabao");
   }
 }
