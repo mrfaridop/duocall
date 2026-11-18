@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v122-drive';
+const CACHE_NAME = 'duocall-v123-ytproxy';
 const CORE_ASSETS = [
   './',
   './index.html',

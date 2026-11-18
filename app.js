@@ -5940,12 +5940,12 @@ const DIRECT_MEDIA_EXT_RE =
 function directMediaTypeFromUrl(e) {
   try {
     const raw = String(e || "").trim();
-    // Google Drive proxy URL (relative) — always a streamed video.
-    if (/^\/api\/drive\b/.test(raw)) return "video";
+    // Drive / YouTube proxy URLs (relative) — always a streamed video.
+    if (/^\/api\/(drive|yt)\b/.test(raw)) return "video";
     const t = new URL(raw, window.location.href);
     if (!/^https?:$/.test(t.protocol)) return "";
     const a = t.pathname.toLowerCase();
-    if (/\/api\/drive\b/.test(a)) return "video";
+    if (/\/api\/(drive|yt)\b/.test(a)) return "video";
     if (!DIRECT_MEDIA_EXT_RE.test(a)) return "";
     return /\.(mp3|m4a|aac|ogg|oga|wav|flac|opus)$/i.test(a)
       ? "audio"
@@ -8869,12 +8869,16 @@ async function addMusicLinks(e) {
   let s = 0;
   (c.forEach((e, t) => {
     const a = r[t] || {},
+      // Bina iframe: YouTube ko /api/yt proxy se direct video item banayein.
+      // Thumb YouTube se hi rahe (sirf image), playback proxy se hoga.
       i = normalizeMusicItem({
         id: makeCallId(),
-        source: "youtube",
-        videoId: e,
-        title: a.title,
-        thumb: a.thumb,
+        source: "direct",
+        url: `/api/yt?id=${encodeURIComponent(e)}&name=${e}.mp4`,
+        mediaType: "video",
+        videoId: "",
+        title: a.title || "YouTube video",
+        thumb: a.thumb || `https://img.youtube.com/vi/${e}/hqdefault.jpg`,
         addedByRole: config.myRole,
         ts: Date.now(),
       });
