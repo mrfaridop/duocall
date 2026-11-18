@@ -5939,9 +5939,13 @@ const DIRECT_MEDIA_EXT_RE =
   /\.(mp4|webm|m4v|mov|ogv|m3u8|mp3|m4a|aac|ogg|oga|wav|flac|opus)$/i;
 function directMediaTypeFromUrl(e) {
   try {
-    const t = new URL(String(e || "").trim());
+    const raw = String(e || "").trim();
+    // Google Drive proxy URL (relative) — always a streamed video.
+    if (/^\/api\/drive\b/.test(raw)) return "video";
+    const t = new URL(raw, window.location.href);
     if (!/^https?:$/.test(t.protocol)) return "";
     const a = t.pathname.toLowerCase();
+    if (/\/api\/drive\b/.test(a)) return "video";
     if (!DIRECT_MEDIA_EXT_RE.test(a)) return "";
     return /\.(mp3|m4a|aac|ogg|oga|wav|flac|opus)$/i.test(a)
       ? "audio"
@@ -5974,8 +5978,23 @@ function directMediaTitleFromUrl(e) {
     return "Direct media";
   }
 }
-function extractDirectMediaUrls(e) {
+function extractGoogleDriveUrls(e) {
+  // Convert public Google Drive file links into our streaming proxy URL.
+  // Supports /file/d/<ID>/view, /open?id=<ID>, /uc?id=<ID>, drive.google.com
   const t = [],
+    s = String(e || "");
+  const re = /https?:\/\/(?:drive|docs)\.google\.com\/[^\s"'<>]*?(?:file\/d\/|id=)([A-Za-z0-9_-]{10,})[^\s"'<>]*/gi;
+  let m;
+  for (; null !== (m = re.exec(s));) {
+    const id = m[1];
+    // Fake .mp4 extension so directMediaTypeFromUrl() classifies it as video.
+    const url = `/api/drive?id=${encodeURIComponent(id)}&name=${encodeURIComponent(id)}.mp4`;
+    if (!t.some((x) => x.url === url)) t.push({ url, mediaType: "video" });
+  }
+  return t;
+}
+function extractDirectMediaUrls(e) {
+  const t = extractGoogleDriveUrls(e),
     a = /https?:\/\/[^\s"'<>]+/gi,
     i = String(e || "");
   let n;
