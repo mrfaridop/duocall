@@ -37,6 +37,7 @@ function pickStream(data) {
 }
 
 async function resolveStream(videoId) {
+  // 1) Piped — progressive (video+audio) MP4, best quality.
   for (const host of INSTANCES) {
     try {
       const ctl = new AbortController();
@@ -50,10 +51,39 @@ async function resolveStream(videoId) {
       const data = await r.json();
       const stream = pickStream(data);
       if (stream && stream.url) {
-        return { url: stream.url, host };
+        return { url: stream.url, host, hasAudio: !stream.videoOnly };
       }
     } catch (e) {
       // try next instance
+    }
+  }
+
+  // 2) Invidious fallback — YouTube often bot-blocks Piped's shared IP but an
+  //    Invidious instance on a different IP can still resolve the same video.
+  //    Prefer combined (itag 18/22); else a progressive-looking itag 134/18.
+  const INVIDIOUS = ["yt.chocolatemoo53.com", "inv.nadeko.net", "invidious.f5.si"];
+  const ITAGS = [18, 22, 134, 133]; // 18/22 combined, 134/133 360p/240p video
+  for (const host of INVIDIOUS) {
+    for (const itag of ITAGS) {
+      try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 8000);
+        const r = await fetch(
+          "https://" + host + "/latest_version?id=" + encodeURIComponent(videoId)
+            + "&itag=" + itag + "&local=true",
+          { signal: ctl.signal, redirect: "follow", method: "GET" },
+        );
+        clearTimeout(t);
+        if (!r.ok) continue;
+        const ct = String(r.headers.get("content-type") || "");
+        if (ct.indexOf("video") < 0 && ct.indexOf("octet-stream") < 0) continue;
+        // Re-fetch with Range to stream properly (this first call consumed headers).
+        return { url: "https://" + host + "/latest_version?id=" + encodeURIComponent(videoId)
+          + "&itag=" + itag + "&local=true", host, hasAudio: itag === 18 || itag === 22,
+          needReferer: false };
+      } catch (e) {
+        // try next
+      }
     }
   }
   return null;
@@ -83,11 +113,9 @@ module.exports = async (req, res) => {
         error: "YouTube stream resolve nahi hua",
         hint: "Thodi der baad try karein (public Piped instance busy ho sakta hai)" });
 
-    // Piped's proxy requires a Referer (it only serves its own frontend).
-    const headers = {
-      "User-Agent": "Mozilla/5.0",
-      "Referer": "https://piped.video/",
-    };
+    // Piped's proxy requires a Referer; Invidious' own proxy does not need it.
+    const headers = { "User-Agent": "Mozilla/5.0" };
+    if (!resolved.needReferer) headers.Referer = "https://piped.video/";
     if (req.headers.range) headers.Range = req.headers.range;
     const up = await fetch(resolved.url, { headers, redirect: "follow" });
     if (!up.ok && up.status !== 416)

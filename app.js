@@ -7252,6 +7252,35 @@ function ensureDirectMediaElement() {
   });
   e.addEventListener("error", () => {
     if (!e.getAttribute("src") || (e.error && 1 === e.error.code)) return;
+    // YouTube proxy fail (Piped/Invidious bot-blocked) -> automatic iframe
+    // fallback so the video still plays. Extract the video id and retry via
+    // the official YouTube player, which is not subject to Piped's IP block.
+    const src = String(e.getAttribute("src") || "");
+    const ym = src.match(/\/api\/yt\?id=([A-Za-z0-9_-]{11})/);
+    if (ym && !e._dcYtFallback) {
+      e._dcYtFallback = !0;
+      const item = currentMusicItem();
+      if (item && isDirectMusicItem(item)) {
+        // Convert this queue item back to a native YouTube item in place.
+        const vid = ym[1];
+        item.source = "youtube";
+        item.videoId = vid;
+        delete item.url;
+        delete item.mediaType;
+        item.thumb = `https://img.youtube.com/vi/${vid}/hqdefault.jpg`;
+        try {
+          saveMusicState();
+        } catch (err) {}
+        showToast("Proxy block — YouTube player par switch kar rahe hain...");
+        try {
+          unloadDirectMedia();
+          loadMusicIndex(music.index, { autoplay: !0, localGesture: !0, broadcast: !0 });
+        } catch (err) {
+          location.reload();
+        }
+        return;
+      }
+    }
     ((music.playing = !1),
       (music.bgIntent = !1),
       releaseMusicWakeLock(),

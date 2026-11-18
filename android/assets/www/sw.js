@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v124-autofix';
+const CACHE_NAME = 'duocall-v125-youtube-fallback';
 const CORE_ASSETS = [
   './',
   './index.html',
