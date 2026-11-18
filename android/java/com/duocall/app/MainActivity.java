@@ -1355,6 +1355,47 @@ public class MainActivity extends Activity {
         }
 
         /**
+         * Stable per-install device identity for pairing + number registration.
+         * Stored in native SharedPreferences so it survives clearing the app's
+         * data and reinstalling the APK (same signing key). On first run it is
+         * derived from ANDROID_ID. The web/TV build has no bridge, so app.js
+         * falls back to its localStorage id there.
+         */
+        @JavascriptInterface
+        public String getDeviceId() {
+            try {
+                android.content.SharedPreferences sp =
+                        getSharedPreferences("duocall_identity", MODE_PRIVATE);
+                String id = sp.getString("device_id", null);
+                if (id != null && id.length() > 0) return id;
+                String aid = Settings.Secure.getString(
+                        getContentResolver(), Settings.Secure.ANDROID_ID);
+                id = "dc-" + ((aid != null && aid.length() > 0)
+                        ? aid.toLowerCase()
+                        : java.util.UUID.randomUUID().toString()
+                              .replace("-", "").substring(0, 16));
+                sp.edit().putString("device_id", id).apply();
+                return id;
+            } catch (Throwable t) {
+                return "";
+            }
+        }
+
+        /**
+         * One-time migration: adopt an existing localStorage pair code so a
+         * current pairing keeps working after this update. app.js calls this
+         * only when the stored web code differs from the native id.
+         */
+        @JavascriptInterface
+        public void adoptDeviceId(String id) {
+            try {
+                if (id == null || id.length() == 0) return;
+                getSharedPreferences("duocall_identity", MODE_PRIVATE)
+                        .edit().putString("device_id", id).apply();
+            } catch (Throwable t) {}
+        }
+
+        /**
          * Version string for the settings screen: the installed APK version plus
          * the Android System WebView version. The WebView version matters for
          * rendering performance — an outdated provider is the usual reason the

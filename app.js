@@ -743,6 +743,34 @@ async function getPushTopic(e = config.myRole, t = config.roomKey) {
 }
 
 function getDeviceId() {
+  // Native APK: ANDROID_ID-backed id stored in native prefs — survives app
+  // data clear / reinstall. Migrate an existing localStorage code once so a
+  // current pairing keeps working after this update.
+  try {
+    const native = window.DuoCallNative;
+    if (
+      native &&
+      typeof native.platform === "function" &&
+      native.platform() === "android-apk" &&
+      typeof native.getDeviceId === "function"
+    ) {
+      let id = native.getDeviceId();
+      if (typeof id === "string" && id.length > 0) {
+        const stored = localStorage.getItem("duocall-device-id-v1");
+        if (stored && stored !== id && typeof native.adoptDeviceId === "function") {
+          try {
+            native.adoptDeviceId(stored);
+          } catch (err) {}
+          id = native.getDeviceId() || stored;
+        }
+        try {
+          localStorage.setItem("duocall-device-id-v1", id);
+        } catch (err) {}
+        return id;
+      }
+    }
+  } catch (err) {}
+  // Web / TV fallback (no native bridge) — unchanged behaviour.
   let e = localStorage.getItem("duocall-device-id-v1");
   if (!e) {
     e = "dc-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
