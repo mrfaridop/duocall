@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v127-stable-id';
+const CACHE_NAME = 'duocall-v128-native-notif-prox';
 const CORE_ASSETS = [
   './',
   './index.html',

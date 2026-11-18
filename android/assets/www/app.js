@@ -780,6 +780,18 @@ function getDeviceId() {
   }
   return e;
 }
+function isNativeApk() {
+  try {
+    const n = window.DuoCallNative;
+    return !!(
+      n &&
+      typeof n.platform === "function" &&
+      n.platform() === "android-apk"
+    );
+  } catch (e) {
+    return !1;
+  }
+}
 let nativeTopicSeq = 0;
 function syncNativePushTopic() {
   const seq = ++nativeTopicSeq;
@@ -808,6 +820,33 @@ function syncNativePushTopic() {
 }
 async function syncPushSubscription() {
   syncNativePushTopic();
+  // APK: the native MQTT/ntfy listener (started by syncNativePushTopic) owns
+  // call push and ringtone. Web Push + Service Worker notifications are only
+  // for the browser / TV build — subscribing here would double-notify.
+  if (isNativeApk()) {
+    notificationStatus.innerText = "Notifications: native background calls ready";
+    enableNotificationsBtn.innerHTML =
+      '<i class="fa-solid fa-bell mr-1"></i> Background Notifications Enabled';
+    // Purani install ki Web Push subscription hata do — warna SW aur native
+    // dono notification bhejenge. Best-effort, failure ignorable.
+    try {
+      (async () => {
+        if (!("serviceWorker" in navigator)) return;
+        const reg = await navigator.serviceWorker.ready;
+        const sub = reg.pushManager && (await reg.pushManager.getSubscription());
+        if (!sub) return;
+        await sub.unsubscribe();
+        try {
+          await fetch(`${PUSH_RELAY}/v1/webpush`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+        } catch (err) {}
+      })();
+    } catch (e) {}
+    return !0;
+  }
   if (!("Notification" in window) || "granted" !== Notification.permission)
     return !1;
   if (!("serviceWorker" in navigator) || !("PushManager" in window))
@@ -1031,6 +1070,8 @@ async function handleServiceWorkerMessage(e) {
     }
 }
 async function showIncomingNotification() {
+  // APK posts the incoming-call notification natively via showIncomingCall().
+  if (isNativeApk()) return;
   if (!("Notification" in window) || "granted" !== Notification.permission)
     return;
   const e = {
@@ -1055,6 +1096,7 @@ async function showIncomingNotification() {
 }
 async function closeIncomingNotification() {
   notifyNativeIncomingEnded();
+  if (isNativeApk()) return;
   if ("serviceWorker" in navigator)
     try {
       const e = await navigator.serviceWorker.ready;

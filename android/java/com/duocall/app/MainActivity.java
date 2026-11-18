@@ -1215,10 +1215,19 @@ public class MainActivity extends Activity {
                             } else {
                                 startService(svc);
                             }
+                            // Screen off when the phone is held to the ear.
+                            try {
+                                ProximityController.get(MainActivity.this).start(MainActivity.this);
+                            } catch (Throwable ignored) {
+                            }
                         } else {
                             stopCallAudio();
                             updatePipParams();
                             stopService(new Intent(MainActivity.this, CallService.class));
+                            try {
+                                ProximityController.get(MainActivity.this).stop();
+                            } catch (Throwable ignored) {
+                            }
                         }
                     } catch (Throwable ignored) {
                     }
@@ -1607,6 +1616,16 @@ public class MainActivity extends Activity {
             return Boolean.toString(PresenceService.isRunning());
         }
 
+        /** Proximity sensor state for call screen-off diagnostics. */
+        @JavascriptInterface
+        public String proximityDiag() {
+            try {
+                return ProximityController.get(MainActivity.this).diag();
+            } catch (Throwable t) {
+                return "unavailable";
+            }
+        }
+
         /** Last measured ring latency in ms, or -1 if none yet. */
         @JavascriptInterface
         public long getLastRingLatencyMs() {
@@ -1682,6 +1701,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try {
+            ProximityController.get(this).stop();
+        } catch (Throwable ignored) {
+        }
         try {
             stopCallAudio();
         } catch (Throwable ignored) {
