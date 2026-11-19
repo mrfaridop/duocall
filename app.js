@@ -5656,12 +5656,20 @@ function renderWaChatList() {
     el.innerHTML = '<p class="text-center text-xs text-gray-500 py-10">Koi chat nahi</p>';
     return;
   }
+  let friendOnline = !1;
+  try {
+    const t = window.DuoCallNative;
+    friendOnline = partnerInChat || !!(t && typeof t.isPartnerOnlineNative === "function" && t.isPartnerOnlineNative());
+  } catch (e) {}
   el.innerHTML = rows.map((r) => {
     const last = waLast(r.mode);
     const unread = r.mode === "friend" ? (chatUnread || 0) : 0;
     const tick = last && last.dir === "out" ? '<span class="wa-tick">✓✓</span> ' : "";
+    const onlineDot = r.mode === "friend" && friendOnline
+      ? '<span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white"></span>' : "";
+    const pin = favs[r.mode] ? '<i class="fa-solid fa-thumbtack text-gray-400 text-[10px] mr-1"></i>' : "";
     return `<div class="wa-row flex items-center gap-3 px-4 py-3 cursor-pointer" data-wachat="${r.mode}">
-      <div class="w-12 h-12 shrink-0 rounded-full flex items-center justify-center font-semibold text-lg ${r.mode === "saved" ? "bg-emerald-100 text-emerald-700" : "bg-emerald-700 text-white"}">${r.mode === "saved" ? "💾" : escapeChatHtml(String((partnerName && partnerName.innerText.trim()) || "F").slice(0, 1).toUpperCase())}</div>
+      <div class="relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center font-semibold text-lg ${r.mode === "saved" ? "bg-emerald-100 text-emerald-700" : "bg-emerald-700 text-white"}">${r.mode === "saved" ? "💾" : escapeChatHtml(String((partnerName && partnerName.innerText.trim()) || "F").slice(0, 1).toUpperCase())}${onlineDot}</div>
       <div class="flex-1 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-sm truncate text-[#111b21]">${escapeChatHtml(r.name)}</span>
@@ -5772,11 +5780,13 @@ function renderWaCalls() {
 function showActiveCall() {
   const home = document.getElementById("waHome"),
     calls = document.getElementById("waCalls"),
+    updates = document.getElementById("waUpdates"),
     call = document.getElementById("callView"),
     nav = document.getElementById("waNav"),
     more = document.getElementById("waMore");
   home && home.classList.add("hidden");
   calls && calls.classList.add("hidden");
+  updates && updates.classList.add("hidden");
   more && (more.style.display = "none");
   if (call) call.style.display = "flex";
   nav && nav.classList.add("hidden");
@@ -5798,49 +5808,73 @@ function switchWaTab(tab) {
   const home = document.getElementById("waHome"),
     call = document.getElementById("callView"),
     more = document.getElementById("waMore"),
-    nav = document.getElementById("waNav");
+    nav = document.getElementById("waNav"),
+    calls = document.getElementById("waCalls"),
+    updates = document.getElementById("waUpdates");
+  // Hide all tab views first.
+  home && home.classList.add("hidden");
+  calls && calls.classList.add("hidden");
+  updates && updates.classList.add("hidden");
+  if (call) call.style.display = "none";
+  if (more) { more.style.display = "none"; more.classList.add("hidden"); }
+  if (chatModal) {
+    chatModal.style.display = "none";
+    emojiPanel && emojiPanel.classList.add("hidden");
+    try { chatInput && chatInput.blur(); } catch (e) {}
+    try { stopTyping(); } catch (e) {}
+  }
+  const music = document.getElementById("musicRoom");
+  if (music) music.classList.add("music-room-minimized");
   if (tab === "chats") {
     home && home.classList.remove("hidden");
-    const calls = document.getElementById("waCalls");
-    calls && calls.classList.add("hidden");
-    if (call) call.style.display = "none";
     nav && nav.classList.remove("hidden");
     renderWaChatList();
+  } else if (tab === "updates") {
+    updates && updates.classList.remove("hidden");
+    nav && nav.classList.remove("hidden");
+    renderWaUpdates();
   } else if (tab === "calls") {
-    home && home.classList.add("hidden");
-    const calls = document.getElementById("waCalls");
     if (waIsCallActive()) {
-      calls && calls.classList.add("hidden");
       if (call) call.style.display = "flex";
-      // Nav would cover the bottom call buttons — hide while in a call.
       nav && nav.classList.add("hidden");
     } else {
-      if (call) call.style.display = "none";
       calls && calls.classList.remove("hidden");
       nav && nav.classList.remove("hidden");
       renderWaCalls();
     }
-    // Chat / music overlays are fixed full-screen (z-45/47). Without closing
-    // them, switching from a chat call leaves the chat sitting on top of the
-    // call UI. Closing here also covers outgoing + incoming call entry points.
-    if (chatModal) {
-      chatModal.style.display = "none";
-      emojiPanel && emojiPanel.classList.add("hidden");
-      try { chatInput && chatInput.blur(); } catch (e) {}
-      try { stopTyping(); } catch (e) {}
-      chatUnread = 0;
-      updateChatBadge();
-    }
-    const music = document.getElementById("musicRoom");
-    if (music) music.classList.add("music-room-minimized");
-  } else {
-    if (more) more.style.display = "flex";
-    return;
+  } else if (tab === "settings") {
+    // Settings opens as a full sheet; keep nav visible underneath.
+    nav && nav.classList.remove("hidden");
+    if (more) { more.classList.remove("hidden"); more.style.display = "flex"; }
   }
-  if (more) more.style.display = "none";
+  if (tab !== "settings" && more) { more.style.display = "none"; more.classList.add("hidden"); }
+  if (chatModal) { chatUnread = 0; updateChatBadge(); }
   nav && nav.querySelectorAll("button").forEach((b) => {
     b.classList.toggle("active", b.getAttribute("data-tab") === tab);
   });
+}
+/* WhatsApp-style Updates (status) screen — uses real presence data. */
+function renderWaUpdates() {
+  const row = document.getElementById("waStatusRow");
+  if (row) {
+    const online = partnerInChat || (() => {
+      try {
+        const t = window.DuoCallNative;
+        return !!(t && typeof t.isPartnerOnlineNative === "function" && t.isPartnerOnlineNative());
+      } catch (e) { return !1; }
+    })();
+    const label = online ? "Online now" : waLastSeenText().replace(" • P2P encrypted", "");
+    row.innerHTML = `<div class="w-14 h-14 rounded-full p-[2px] ${online ? "bg-emerald-500" : "bg-gray-300"}">
+      <div class="w-full h-full rounded-full bg-emerald-700 text-white flex items-center justify-center text-xl font-bold border-2 border-white">F</div>
+    </div>
+    <div class="flex-1 min-w-0">
+      <div class="font-semibold text-sm text-[#111b21]">Friend</div>
+      <div class="text-xs ${online ? "text-emerald-600" : "text-gray-500"}">${escapeChatHtml(label)}</div>
+    </div>`;
+    try {
+      row.onclick = () => switchWaTab("chats");
+    } catch (e) {}
+  }
 }
 /* ---- WhatsApp-style message actions ---- */
 let pendingReply = null,
@@ -11947,18 +11981,10 @@ function setupWhatsAppUi() {
     showActiveCall();
     startCall(!1);
   });
-  document.getElementById("waCallsMenuBtn")?.addEventListener("click", () => {
-    const m = document.getElementById("waMore");
-    if (m) m.style.display = "flex";
-  });
-  document.getElementById("waMenuBtn")?.addEventListener("click", () => {
-    const m = document.getElementById("waMore");
-    if (m) m.style.display = "flex";
-  });
-  document.getElementById("waMoreClose")?.addEventListener("click", () => {
-    const m = document.getElementById("waMore");
-    if (m) m.style.display = "none";
-  });
+  document.getElementById("waCallsMenuBtn")?.addEventListener("click", () => switchWaTab("settings"));
+  document.getElementById("waMenuBtn")?.addEventListener("click", () => switchWaTab("settings"));
+  document.getElementById("waUpdatesSettingsBtn")?.addEventListener("click", () => switchWaTab("settings"));
+  document.getElementById("waMoreClose")?.addEventListener("click", () => switchWaTab("chats"));
   const fwd = (id, target) => {
     const b = document.getElementById(id), t = document.getElementById(target);
     b && t && b.addEventListener("click", () => {
@@ -11973,6 +11999,7 @@ function setupWhatsAppUi() {
   fwd("moreSettings", "toggleSetupModal");
   fwd("moreNumber", "dialNumberBtn");
   fwd("moreDebug", "openDebugBtn");
+  fwd("waRefreshBtn", "appRefreshBtn");
   const vc = document.getElementById("chatVideoCallBtn"),
     cc = document.getElementById("chatVoiceCallBtn");
   vc && vc.addEventListener("click", () => {

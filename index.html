@@ -455,6 +455,13 @@
     /* Call control labels under icons (WhatsApp style) */
     .wa-call-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
     .wa-call-btn span { font-size: 10px; color: #e9edef; }
+    .wa-setting-row {
+      width: 100%; display: flex; align-items: center; gap: 16px;
+      padding: 14px 16px; text-align: left; font-size: 14px;
+      border-bottom: 1px solid var(--wa-line); background: #fff;
+    }
+    .wa-setting-row:last-child { border-bottom: 0; }
+    .wa-setting-row:active { background: #f6f7f8; }
     .wa-search input { background: transparent; outline: none; color: var(--wa-ink); }
     .wa-search input::placeholder { color: #8696a0; }
     .wa-chip { border: 1px solid #d8dee3; color: #54656f; background: #ffffff; }
@@ -904,7 +911,7 @@
     <div class="px-4 pb-2">
       <div class="wa-search flex items-center gap-3 rounded-xl px-4 py-2.5 shadow-sm">
         <i class="fa-solid fa-magnifying-glass text-sm"></i>
-        <input id="waSearch" type="text" class="flex-1 text-sm" placeholder="Search" autocomplete="off">
+        <input id="waSearch" type="text" class="flex-1 text-sm" placeholder="Search DuoCall" autocomplete="off">
         <button id="waSearchClear" class="hidden text-xs text-gray-400"><i class="fa-solid fa-xmark"></i></button>
       </div>
     </div>
@@ -932,7 +939,7 @@
     <div class="px-4 pb-2">
       <div class="wa-search flex items-center gap-3 rounded-xl px-4 py-2.5 shadow-sm">
         <i class="fa-solid fa-magnifying-glass text-sm"></i>
-        <input id="waCallsSearch" type="text" class="flex-1 text-sm" placeholder="Search" autocomplete="off">
+        <input id="waCallsSearch" type="text" class="flex-1 text-sm" placeholder="Search DuoCall" autocomplete="off">
       </div>
     </div>
     <div class="flex gap-2 px-4 py-2">
@@ -943,27 +950,72 @@
     <button id="waCallsFab" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-xl" title="New call"><i class="fa-solid fa-phone-plus"></i></button>
   </div>
 
+  <!-- WHATSAPP-STYLE UPDATES (status) -->
+  <div id="waUpdates" class="wa-calls w-full max-w-md hidden">
+    <header class="w-full px-4 pt-3 pb-3 flex items-center justify-between" style="background:#f0f2f5;border-bottom:1px solid var(--wa-line)">
+      <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Updates</h1>
+      <button id="waUpdatesSettingsBtn" class="text-lg text-[#54656f]" title="Settings"><i class="fa-solid fa-gear"></i></button>
+    </header>
+    <div id="waUpdatesList" class="flex-1 min-h-0 overflow-y-auto">
+      <div class="px-4 pt-3 pb-1 text-[11px] font-bold text-gray-500 uppercase tracking-wide">Status</div>
+      <div id="waStatusRow" class="wa-row flex items-center gap-3 px-4 py-3"></div>
+      <div class="px-4 pt-4 pb-2 text-[11px] font-bold text-gray-500 uppercase tracking-wide">Recent</div>
+      <div id="waUpdatesRecent" class="px-4 text-sm text-gray-500 text-xs leading-relaxed">
+        Paired friend ki online presence aur battery yahan dikh jayegi.
+      </div>
+    </div>
+  </div>
+
   <!-- BOTTOM NAV -->
   <nav id="waNav" class="wa-nav w-full max-w-md">
     <button data-tab="chats" class="active"><span class="wa-nav-pill"><i class="fa-regular fa-message"></i></span><br>Chats</button>
+    <button data-tab="updates"><span class="wa-nav-pill"><i class="fa-regular fa-circle-dot"></i></span><br>Updates</button>
     <button data-tab="calls"><span class="wa-nav-pill"><i class="fa-solid fa-phone"></i></span><br>Calls</button>
-    <button data-tab="more"><span class="wa-nav-pill"><i class="fa-solid fa-bars"></i></span><br>More</button>
+    <button data-tab="settings"><span class="wa-nav-pill"><i class="fa-solid fa-gear"></i></span><br>Settings</button>
   </nav>
 
-  <!-- MORE SHEET -->
-  <div id="waMore" class="hidden fixed inset-0 z-[44] bg-black/40 flex items-end justify-center" style="display:none">
-    <div class="w-full max-w-md bg-white rounded-t-3xl p-5 pb-8 shadow-2xl text-[#111b21]">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-base font-bold">More</h2>
-        <button id="waMoreClose" class="text-gray-500 text-lg"><i class="fa-solid fa-xmark"></i></button>
-      </div>
-      <div class="grid grid-cols-2 gap-2 text-xs font-semibold">
-        <button id="moreMusic" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🎵 Listen Together</button>
-        <button id="moreHistory" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🕘 Call history</button>
-        <button id="moreShare" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🔗 Invite link</button>
-        <button id="moreSettings" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">⚙️ Settings</button>
-        <button id="moreNumber" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">📞 Call by number</button>
-        <button id="moreDebug" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🛠️ Debug</button>
+  <!-- SETTINGS SCREEN (WhatsApp-style) -->
+  <div id="waMore" class="wa-calls hidden fixed inset-0 z-[44]" style="display:none">
+    <div class="w-full max-w-md h-full mx-auto flex flex-col bg-[#f0f2f5] text-[#111b21]">
+      <header class="w-full px-4 pt-4 pb-3 flex items-center justify-between" style="background:#f0f2f5;border-bottom:1px solid var(--wa-line)">
+        <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Settings</h1>
+        <button id="waMoreClose" class="text-xl text-[#54656f]"><i class="fa-solid fa-xmark"></i></button>
+      </header>
+      <div class="flex-1 min-h-0 overflow-y-auto pb-6">
+        <!-- Profile card -->
+        <div id="waProfileCard" class="flex items-center gap-4 px-4 py-5 bg-white border-b border-[var(--wa-line)]">
+          <div class="w-16 h-16 rounded-full bg-emerald-700 text-white flex items-center justify-center text-2xl font-bold">F</div>
+          <div class="flex-1 min-w-0">
+            <div class="text-lg font-semibold truncate" id="waProfileName">Friend DuoCall</div>
+            <div class="text-xs text-gray-500 truncate" id="waProfileNumber">Private 2-person calling</div>
+          </div>
+          <i class="fa-solid fa-qrcode text-emerald-600 text-xl"></i>
+        </div>
+
+        <!-- Group: Account -->
+        <div class="px-4 pt-5 pb-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Account</div>
+        <div class="bg-white border-y border-[var(--wa-line)]">
+          <button id="moreSettings" class="wa-setting-row"><i class="fa-solid fa-user-gear w-6 text-emerald-600"></i><span>Profile &amp; pairing</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="moreNumber" class="wa-setting-row"><i class="fa-solid fa-phone w-6 text-emerald-600"></i><span>Call by number</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="moreShare" class="wa-setting-row"><i class="fa-solid fa-link w-6 text-emerald-600"></i><span>Invite link</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+        </div>
+
+        <!-- Group: Preferences -->
+        <div class="px-4 pt-5 pb-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Preferences</div>
+        <div class="bg-white border-y border-[var(--wa-line)]">
+          <button id="moreMusic" class="wa-setting-row"><i class="fa-solid fa-music w-6 text-emerald-600"></i><span>Listen Together</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="moreHistory" class="wa-setting-row"><i class="fa-solid fa-clock-rotate-left w-6 text-emerald-600"></i><span>Call history</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="waRefreshBtn" class="wa-setting-row"><i class="fa-solid fa-rotate-right w-6 text-emerald-600"></i><span>Refresh app</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+        </div>
+
+        <!-- Group: Device -->
+        <div class="px-4 pt-5 pb-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Device</div>
+        <div class="bg-white border-y border-[var(--wa-line)]">
+          <button id="moreDebug" class="wa-setting-row"><i class="fa-solid fa-bug w-6 text-emerald-600"></i><span>Debug &amp; network stats</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <div class="wa-setting-row cursor-default"><i class="fa-solid fa-shield-halved w-6 text-emerald-600"></i><span>Direct P2P • WebRTC encrypted</span></div>
+        </div>
+
+        <div class="text-center text-[11px] text-gray-400 pt-6">DuoCall • Private 2-person calling</div>
       </div>
     </div>
   </div>
