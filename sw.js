@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v129-wa-home';
+const CACHE_NAME = 'duocall-v130-callfix';
 const CORE_ASSETS = [
   './',
   './index.html',

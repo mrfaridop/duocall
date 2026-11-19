@@ -5697,6 +5697,19 @@ function switchWaTab(tab) {
   } else if (tab === "calls") {
     home && home.classList.add("hidden");
     if (call) call.style.display = "flex";
+    // Chat / music overlays are fixed full-screen (z-45/47). Without closing
+    // them, switching from a chat call leaves the chat sitting on top of the
+    // call UI. Closing here also covers outgoing + incoming call entry points.
+    if (chatModal) {
+      chatModal.style.display = "none";
+      emojiPanel && emojiPanel.classList.add("hidden");
+      try { chatInput && chatInput.blur(); } catch (e) {}
+      try { stopTyping(); } catch (e) {}
+      chatUnread = 0;
+      updateChatBadge();
+    }
+    const music = document.getElementById("musicRoom");
+    if (music) music.classList.add("music-room-minimized");
   } else {
     if (more) more.style.display = "flex";
     return;
