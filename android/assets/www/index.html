@@ -13,12 +13,12 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tailwind CSS — precompiled static (no runtime JIT; faster APK load) -->
+  <link rel="stylesheet" href="tailwind.css">
   <!-- FontAwesome for standard WhatsApp-like icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- PeerJS CDN for zero-backend Peer-to-Peer WebRTC connectivity -->
-  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js" defer></script>
 
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
@@ -785,7 +785,7 @@
           <div class="w-28 h-28 rounded-full bg-emerald-500/20 flex items-center justify-center">
             <div id="remoteAvatarWrapper" class="w-24 h-24 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center text-white text-3xl font-bold shadow-xl overflow-hidden border-2 border-emerald-400">
               <span id="remoteAvatarInitial">F</span>
-              <img id="remoteAvatarImg" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80" alt="Avatar" class="w-full h-full object-cover hidden" onerror="this.classList.add('hidden')">
+              <img id="remoteAvatarImg" src="avatar-default.jpg" alt="Avatar" class="w-full h-full object-cover hidden" onerror="this.classList.add('hidden')">
             </div>
           </div>
         </div>

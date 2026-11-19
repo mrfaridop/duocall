@@ -329,6 +329,10 @@ public class MainActivity extends Activity {
                     // Legacy direct font URL -> first Jakarta face.
                     return assetResponse("vendor/fonts/jakarta-1.ttf", "font/ttf");
                 }
+                if (host.equals("images.unsplash.com")) {
+                    // Legacy hardcoded avatar URL -> bundled local image.
+                    return assetResponse("www/avatar-default.jpg", "image/jpeg");
+                }
 
                 // Our own app origin -> bundled www/ files, EXCEPT server APIs.
                 if (isAppHost(host)) {

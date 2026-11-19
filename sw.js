@@ -1,7 +1,9 @@
-const CACHE_NAME = 'duocall-v142-callback';
+const CACHE_NAME = 'duocall-v143-selfcontained';
 const CORE_ASSETS = [
   './',
   './index.html',
+  './tailwind.css',
+  './avatar-default.jpg',
   './app.js',
   './app.js?v=100',
   './permissions.js?v=1',
