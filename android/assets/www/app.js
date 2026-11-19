@@ -5791,6 +5791,18 @@ function showActiveCall() {
   if (call) call.style.display = "flex";
   nav && nav.classList.add("hidden");
 }
+/* Step back from the call screen to the Calls tab. The WebRTC call (if any)
+ * keeps running — we only hide the full-screen call UI and restore the tab. */
+function backFromCallScreen() {
+  var call = document.getElementById("callView"),
+    calls = document.getElementById("waCalls"),
+    nav = document.getElementById("waNav");
+  if (call) call.style.display = "none";
+  if (calls) calls.classList.remove("hidden");
+  if (nav) nav.classList.remove("hidden");
+  waTab = "calls";
+  try { renderWaCalls(); } catch (e) {}
+}
 function setWaChip(chip) {
   waChip = chip;
   document.querySelectorAll("#waChips button").forEach((b) => {
@@ -11970,6 +11982,7 @@ function setupWhatsAppUi() {
     renderWaChatList();
   });
   document.getElementById("callBackToChatsBtn")?.addEventListener("click", () => switchWaTab("chats"));
+  document.getElementById("callScreenBackBtn")?.addEventListener("click", backFromCallScreen);
   document.getElementById("waNewChatBtn")?.addEventListener("click", () => openWaChat("friend"));
   document.getElementById("waCameraBtn")?.addEventListener("click", () => {
     showActiveCall();
@@ -12040,6 +12053,9 @@ function setupWhatsAppUi() {
  */
 window.DuoCallBack = function () {
   try {
+    // 0) call screen open -> one step back to Calls tab (call keeps running)
+    var callView = document.getElementById("callView");
+    if (callView && "flex" === callView.style.display) { backFromCallScreen(); return !0; }
     // 1) message action menu / reaction picker / reply bar
     if (chatActionMenu && !chatActionMenu.classList.contains("hidden")) { hideChatActionMenu(); return !0; }
     if (chatReactionBar && !chatReactionBar.classList.contains("hidden")) { hideChatActionMenu(); return !0; }

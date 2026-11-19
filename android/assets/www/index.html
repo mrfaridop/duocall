@@ -566,7 +566,9 @@
     /* Purana dark header redundant — sab features naye tabs/settings me hain */
     #callTopHeader { display: none !important; }
     /* Call screen keeps its dark WhatsApp-style background */
-    #callView { background: #0b141a !important; }
+    #callView { background: #0b141a !important; position: relative; }
+    #callScreenBackBtn { background: rgba(0,0,0,.45) !important; color: #fff !important; }
+    body.wa-in-call #callScreenBackBtn { background: rgba(0,0,0,.55) !important; }
     /* WhatsApp call screen: no dialer / top header while connected */
     body.wa-in-call #dialControls,
     body.wa-in-call #callTopHeader { display: none !important; }
@@ -694,6 +696,11 @@
 
   <!-- CALL VIEW (existing calling screen, shown from the Calls tab) -->
   <div id="callView" class="wa-callview w-full max-w-md flex-1 min-h-0 flex-col" style="display:none">
+
+  <!-- Always-visible back button (top-left) — hidden old header ke andar tha -->
+  <button id="callScreenBackBtn" class="absolute top-3 left-3 z-[60] w-10 h-10 rounded-full bg-black/45 border border-white/20 text-white backdrop-blur flex items-center justify-center active:scale-90 transition" title="Back">
+    <i class="fa-solid fa-arrow-left text-base"></i>
+  </button>
 
   <!-- TOP BAR -->
   <header id="callTopHeader" class="w-full max-w-md px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21] z-20">
