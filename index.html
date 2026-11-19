@@ -554,6 +554,13 @@
       background: #ea0038 !important; font-size: 22px !important;
     }
     body.wa-in-call #callBackToChatsBtn { display: none !important; }
+    /* WhatsApp call screen: no dialer / number bar / top header while connected */
+    body.wa-in-call #numberDialBar,
+    body.wa-in-call #dialNumberHint,
+    body.wa-in-call #dialControls,
+    body.wa-in-call #callTopHeader { display: none !important; }
+    /* Let the call area breathe: full height, centered avatar */
+    body.wa-in-call #callView main { padding-bottom: 8px !important; }
   </style>
   <script>
     (function () {
@@ -620,7 +627,7 @@
   <div id="callView" class="wa-callview w-full max-w-md flex-1 min-h-0 flex-col" style="display:none">
 
   <!-- TOP BAR -->
-  <header class="w-full max-w-md px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21] z-20">
+  <header id="callTopHeader" class="w-full max-w-md px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21] z-20">
     <div class="flex items-center space-x-3">
       <button id="callBackToChatsBtn" class="p-2 -ml-2 rounded-full text-emerald-400 hover:bg-zinc-800 active:scale-90 transition" title="Back to Chats">
         <i class="fa-solid fa-arrow-left text-base"></i>
