@@ -1308,6 +1308,27 @@
 
     <div id="chatMessages" class="wa-wallpaper flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2"></div>
 
+    <!-- Message action menu (long-press / right-click) -->
+    <div id="chatActionMenu" class="hidden absolute z-[50] rounded-xl bg-white shadow-xl border border-gray-200 py-1 w-40 text-sm text-[#111b21]" style="display:none">
+      <button data-act="reply" class="w-full text-left px-4 py-2 hover:bg-gray-100"><i class="fa-solid fa-reply mr-2 text-emerald-600"></i>Reply</button>
+      <button data-act="react" class="w-full text-left px-4 py-2 hover:bg-gray-100"><i class="fa-solid fa-face-smile mr-2 text-amber-500"></i>React</button>
+      <button data-act="forward" class="w-full text-left px-4 py-2 hover:bg-gray-100"><i class="fa-solid fa-share mr-2 text-sky-600"></i>Forward</button>
+      <button data-act="delete" class="w-full text-left px-4 py-2 hover:bg-gray-100 text-red-600"><i class="fa-solid fa-trash mr-2"></i>Delete</button>
+    </div>
+    <!-- Emoji reaction picker -->
+    <div id="chatReactionBar" class="hidden absolute z-[51] rounded-full bg-white shadow-xl border border-gray-200 px-2 py-1 flex gap-1 text-xl" style="display:none">
+      <button data-emoji="👍">👍</button><button data-emoji="❤️">❤️</button><button data-emoji="😂">😂</button>
+      <button data-emoji="😮">😮</button><button data-emoji="😢">😢</button><button data-emoji="🙏">🙏</button>
+    </div>
+    <!-- Reply preview bar -->
+    <div id="chatReplyBar" class="hidden px-4 py-2 border-t wa-border bg-[#f0f2f5] flex items-center gap-2" style="display:none">
+      <div class="flex-1 border-l-2 border-emerald-500 pl-2">
+        <div id="chatReplyName" class="text-[11px] font-semibold text-emerald-700"></div>
+        <div id="chatReplyText" class="text-xs text-gray-600 truncate"></div>
+      </div>
+      <button id="chatReplyCancel" class="text-gray-500 text-lg"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
     <!-- Snapchat-style presence peek: partner avatar bottom-left + typing bubble -->
     <div id="chatPresencePeek" class="hidden absolute left-2 bottom-16 z-20 pointer-events-none">
       <div class="relative flex items-end">

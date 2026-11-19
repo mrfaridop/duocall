@@ -384,6 +384,9 @@ const p2pStatusDot = document.getElementById("p2pStatusDot"),
   chatPartnerName = document.getElementById("chatPartnerName"),
   chatPartnerStatus = document.getElementById("chatPartnerStatus"),
   chatMessagesEl = document.getElementById("chatMessages"),
+  chatActionMenu = document.getElementById("chatActionMenu"),
+  chatReactionBar = document.getElementById("chatReactionBar"),
+  chatReplyBar = document.getElementById("chatReplyBar"),
   emojiPanel = document.getElementById("emojiPanel"),
   emojiGrid = document.getElementById("emojiGrid"),
   btnEmoji = document.getElementById("btnEmoji"),
@@ -5524,23 +5527,45 @@ function renderChatBubble(e) {
       minute: "2-digit",
       hour12: !0,
     }),
-    n = t ? "wa-bubble-out rounded-br-none" : "wa-bubble-in rounded-bl-none",
-    c = `<div class="wa-time mt-0.5 text-right">${a}${
-      t ? `<span class="wa-tick ml-1">${e.delivered ? "✓✓" : "✓"}</span>` : ""
-    }</div>`;
+    n = t ? "wa-bubble-out rounded-br-none" : "wa-bubble-in rounded-bl-none";
+  // Blue double ticks when read, grey when delivered, single when sent.
+  const tick = t
+    ? e.read
+      ? '<span class="wa-tick ml-1" style="color:#53bdeb">✓✓</span>'
+      : e.delivered
+        ? '<span class="wa-tick ml-1">✓✓</span>'
+        : '<span class="wa-tick ml-1">✓</span>'
+    : "";
+  const c = `<div class="wa-time mt-0.5 text-right">${a}${tick}</div>`;
+  // Reply quote block
+  let quote = "";
+  if (e.replyTo && e.replyTo.text) {
+    quote = `<div class="mb-1.5 px-2 py-1 rounded-md bg-black/5 border-l-2 ${t ? "border-emerald-500" : "border-emerald-400"} text-[11px] text-gray-600">
+      <div class="font-semibold text-emerald-700">${escapeChatHtml(e.replyTo.name || "Friend")}</div>
+      <div class="truncate">${escapeChatHtml(String(e.replyTo.text).slice(0, 80))}</div>
+    </div>`;
+  }
+  // Reaction badge
+  const react = e.reaction
+    ? `<div class="absolute -top-2 ${t ? "left-2" : "right-2"} px-1.5 py-0.5 rounded-full bg-white shadow text-sm border border-gray-200">${escapeChatHtml(e.reaction)}</div>`
+    : "";
+  // Deleted placeholder
+  if (e.deleted) {
+    return `\n      <div class="flex ${t ? "justify-end" : "justify-start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm italic text-gray-500 ${n}" data-chat-id="${escapeChatHtml(e.id || "")}" data-chat-text="${escapeChatHtml(e.text || "")}" data-chat-dir="${e.dir}">\n          🚫 This message was deleted\n          ${c}\n        </div>\n      </div>`;
+  }
   if ("photo" === e.kind) {
     const w = Math.max(1, Number(e.w) || 4),
       h = Math.max(1, Number(e.h) || 3),
       style = `width:220px;max-width:68vw;aspect-ratio:${w}/${h}`;
-    return `\n      <div class="flex justify-${t ? "end" : "start"}">\n        <div class="max-w-[78%] p-1 rounded-xl ${n}">\n          <div data-photo-slot="${escapeChatHtml(e.photoId || "")}" class="rounded-lg bg-zinc-200 cursor-pointer overflow-hidden" style="${style}"></div>\n          ${c}\n        </div>\n      </div>`;
+    return `\n      <div class="flex justify-${t ? "end" : "start"}">\n        <div class="max-w-[78%] p-1 rounded-xl ${n}" data-chat-id="${escapeChatHtml(e.id || "")}" data-chat-text="${escapeChatHtml(e.text || "")}" data-chat-dir="${e.dir}">\n          ${react}${quote}\n          <div data-photo-slot="${escapeChatHtml(e.photoId || "")}" class="rounded-lg bg-zinc-200 cursor-pointer overflow-hidden" style="${style}"></div>\n          ${c}\n        </div>\n      </div>`;
   }
   if ("audio" === e.kind) {
     const bars = [6, 12, 18, 10, 22, 14, 24, 8, 16, 22, 12, 20, 9, 15, 23, 11, 17, 7]
       .map((v) => `<span class="w-[3px] rounded-full bg-current opacity-70" style="height:${v}px"></span>`)
       .join("");
-    return `\n      <div class="flex justify-${t ? "end" : "start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm ${n}">\n          <div class="flex items-center gap-2">\n            <button data-audio="${escapeChatHtml(e.mediaId || "")}" class="w-9 h-9 shrink-0 rounded-full bg-black/5 flex items-center justify-center active:scale-90">\n              <i class="fa-solid fa-play text-xs" data-audio-icon></i>\n            </button>\n            <div class="flex items-center gap-[2px] h-6 text-emerald-700">${bars}</div>\n            <span class="text-[10px] font-mono shrink-0">${formatMediaDuration(e.duration)}</span>\n          </div>\n          ${c}\n        </div>\n      </div>`;
+    return `\n      <div class="flex justify-${t ? "end" : "start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm ${n}" data-chat-id="${escapeChatHtml(e.id || "")}" data-chat-text="${escapeChatHtml(e.text || "")}" data-chat-dir="${e.dir}">\n          ${react}${quote}\n          <div class="flex items-center gap-2">\n            <button data-audio="${escapeChatHtml(e.mediaId || "")}" class="w-9 h-9 shrink-0 rounded-full bg-black/5 flex items-center justify-center active:scale-90">\n              <i class="fa-solid fa-play text-xs" data-audio-icon></i>\n            </button>\n            <div class="flex items-center gap-[2px] h-6 text-emerald-700">${bars}</div>\n            <span class="text-[10px] font-mono shrink-0">${formatMediaDuration(e.duration)}</span>\n          </div>\n          ${c}\n        </div>\n      </div>`;
   }
-  return `\n      <div class="flex ${t ? "justify-end" : "justify-start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm leading-snug ${n}">\n          <div class="whitespace-pre-wrap break-words">${escapeChatHtml(e.text)}</div>\n          ${c}\n        </div>\n      </div>`;
+  return `\n      <div class="flex ${t ? "justify-end" : "justify-start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm leading-snug ${n}" data-chat-id="${escapeChatHtml(e.id || "")}" data-chat-text="${escapeChatHtml(e.text || "")}" data-chat-dir="${e.dir}">\n          ${react}${quote}\n          <div class="whitespace-pre-wrap break-words">${escapeChatHtml(e.text)}</div>\n          ${c}\n        </div>\n      </div>`;
 }
 function waChatDateLabel(ts) {
   const d = new Date(ts || Date.now()), now = new Date();
@@ -5681,7 +5706,7 @@ function openWaChat(mode) {
     c && c.classList.add("hidden");
   } else {
     chatPartnerName.innerText = (partnerName && partnerName.innerText.trim()) || "Friend";
-    try { chatPartnerStatus.innerText = "Online • P2P encrypted"; } catch (e) {}
+    try { chatPartnerStatus.innerText = partnerInChat ? "Online • P2P encrypted" : waLastSeenText(); } catch (e) {}
     v && v.classList.remove("hidden");
     c && c.classList.remove("hidden");
     peer && peerReady && ensureChatConnection(2500).catch(() => {});
@@ -5689,6 +5714,7 @@ function openWaChat(mode) {
   chatModal.style.display = "flex";
   chatUnread = 0;
   updateChatBadge();
+  markChatRead();
   renderChat();
   setTimeout(() => { try { chatInput.focus(); } catch (e) {} }, 150);
 }
@@ -5816,12 +5842,87 @@ function switchWaTab(tab) {
     b.classList.toggle("active", b.getAttribute("data-tab") === tab);
   });
 }
-function addChatMessage(e, t, a, i) {
+/* ---- WhatsApp-style message actions ---- */
+let pendingReply = null,
+  pendingActionId = null;
+function showChatActionMenu(x, y, id, text, dir) {
+  pendingActionId = id;
+  if (!chatActionMenu) return;
+  chatActionMenu.style.display = "block";
+  chatActionMenu.classList.remove("hidden");
+  const maxX = window.innerWidth - 170, maxY = window.innerHeight - 220;
+  chatActionMenu.style.left = Math.max(4, Math.min(x, maxX)) + "px";
+  chatActionMenu.style.top = Math.max(4, Math.min(y, maxY)) + "px";
+  chatActionMenu.dataset.text = text || "";
+  chatActionMenu.dataset.dir = dir || "in";
+  chatReactionBar && (chatReactionBar.style.display = "none", chatReactionBar.classList.add("hidden"));
+}
+function hideChatActionMenu() {
+  if (chatActionMenu) { chatActionMenu.style.display = "none"; chatActionMenu.classList.add("hidden"); }
+  if (chatReactionBar) { chatReactionBar.style.display = "none"; chatReactionBar.classList.add("hidden"); }
+}
+function showReactionBar(x, y) {
+  if (!chatReactionBar) return;
+  chatActionMenu && (chatActionMenu.style.display = "none", chatActionMenu.classList.add("hidden"));
+  chatReactionBar.style.display = "flex";
+  chatReactionBar.classList.remove("hidden");
+  chatReactionBar.style.left = Math.max(4, Math.min(x, window.innerWidth - 230)) + "px";
+  chatReactionBar.style.top = Math.max(4, y - 50) + "px";
+}
+function setReply(id, text, name) {
+  pendingReply = { id: id, text: text || "", name: name || "Friend" };
+  if (chatReplyBar) {
+    chatReplyBar.style.display = "flex";
+    chatReplyBar.classList.remove("hidden");
+    try { document.getElementById("chatReplyName").innerText = pendingReply.name; } catch (e) {}
+    try { document.getElementById("chatReplyText").innerText = String(text).slice(0, 80); } catch (e) {}
+  }
+  hideChatActionMenu();
+  try { chatInput && chatInput.focus(); } catch (e) {}
+}
+function clearReply() {
+  pendingReply = null;
+  if (chatReplyBar) { chatReplyBar.style.display = "none"; chatReplyBar.classList.add("hidden"); }
+}
+function reactToMessage(id, emoji) {
+  const t = loadChatHistory(), m = t.find((x) => x.id === id);
+  if (m) {
+    m.reaction = m.reaction === emoji ? "" : emoji;
+    saveChatHistory(t);
+    renderChat();
+    sendChatReceipt("chat-reaction", { id: id, emoji: m.reaction });
+  }
+  hideChatActionMenu();
+}
+function deleteMessage(id) {
+  const t = loadChatHistory(), m = t.find((x) => x.id === id);
+  if (m) {
+    m.deleted = !0;
+    delete m.text;
+    delete m.kind;
+    saveChatHistory(t);
+    renderChat();
+    sendChatReceipt("chat-delete", { id: id });
+  }
+  hideChatActionMenu();
+}
+function forwardMessage(id) {
+  const t = loadChatHistory(), m = t.find((x) => x.id === id);
+  if (m && m.text) {
+    const arr = loadSavedMessages();
+    arr.push({ id: makeCallId(), dir: "out", text: "[Forwarded] " + m.text, ts: Date.now(), kind: "text" });
+    saveSavedMessages(arr);
+    showToast("Saved Messages me forward ho gaya");
+  }
+  hideChatActionMenu();
+}
+function addChatMessage(e, t, a, i, replyTo) {
   const n = String(t || "").slice(0, 1e3);
   if (!n.trim()) return;
   const c = loadChatHistory();
   (i && c.some((e) => e.id === i)) ||
-    (c.push({ id: i || makeCallId(), dir: e, text: n, ts: a || Date.now() }),
+    (c.push({ id: i || makeCallId(), dir: e, text: n, ts: a || Date.now(),
+      ...(replyTo ? { replyTo: replyTo } : {}) }),
     saveChatHistory(c),
     "flex" === chatModal.style.display && renderChat(),
     (() => { try { renderWaChatList(); } catch (err) {} })());
@@ -5917,6 +6018,9 @@ function handleChatData(e, t) {
   if (!e || "object" != typeof e || e.room !== config.roomKey) return;
   if ("chat" === e.type) return void receiveChatMessage(e, t);
   if ("chat-ack" === e.type) return void handleChatAck(e);
+  if ("chat-read" === e.type) return void handleChatRead(e);
+  if ("chat-reaction" === e.type) return void handleChatReaction(e);
+  if ("chat-delete" === e.type) return void handleChatDelete(e);
   if ("chat-typing" === e.type) return void handleChatTyping(e);
   if ("chat-presence" === e.type) return void handleChatPresence(e);
   if ("string" != typeof e.type) return;
@@ -5933,12 +6037,76 @@ function handleChatAck(e) {
     saveChatHistory(t),
     "flex" === chatModal.style.display && renderChat());
 }
+/* Read receipts: partner opened the chat and read our message(s). */
+function handleChatRead(e) {
+  const ids = e.ids || (e.id ? [e.id] : []);
+  if (!ids.length) return;
+  const t = loadChatHistory();
+  let changed = !1;
+  t.forEach((m) => {
+    if (m.dir === "out" && ids.indexOf(m.id) >= 0 && !m.read) {
+      m.read = !0;
+      m.delivered = !0;
+      changed = !0;
+    }
+  });
+  if (changed) {
+    saveChatHistory(t);
+    "flex" === chatModal.style.display && renderChat();
+  }
+}
+/* Reaction on a message (synced to both devices). */
+function handleChatReaction(e) {
+  if (!e.id) return;
+  const t = loadChatHistory(),
+    a = t.find((t) => t.id === e.id);
+  if (a) {
+    a.reaction = e.emoji || "";
+    saveChatHistory(t);
+    "flex" === chatModal.style.display && renderChat();
+  }
+}
+/* Message deleted by partner. */
+function handleChatDelete(e) {
+  if (!e.id) return;
+  const t = loadChatHistory(),
+    a = t.find((t) => t.id === e.id);
+  if (a) {
+    a.deleted = !0;
+    delete a.text;
+    delete a.kind;
+    saveChatHistory(t);
+    "flex" === chatModal.style.display && renderChat();
+  }
+}
+function sendChatReceipt(type, payload) {
+  const conn = openChatConn() || chatConn;
+  if (!conn || !conn.open) return !1;
+  try {
+    conn.send(Object.assign({ type: type, room: config.roomKey }, payload || {}));
+    return !0;
+  } catch (e) {
+    return !1;
+  }
+}
+/* Mark all incoming messages as read when the chat screen opens. */
+function markChatRead() {
+  try {
+    const t = loadChatHistory();
+    const ids = t.filter((m) => m.dir === "in" && !m.read).map((m) => m.id);
+    if (ids.length) {
+      t.forEach((m) => { if (m.dir === "in") m.read = !0; });
+      saveChatHistory(t);
+      sendChatReceipt("chat-read", { ids: ids });
+    }
+  } catch (e) {}
+}
 function receiveChatMessage(e, t) {
   const a = "string" == typeof e.text ? e.text.slice(0, 1e3) : "";
   if (a.trim() && (!e.id || !seenChatIds.has(e.id))) {
     if (
       (e.id && seenChatIds.add(e.id),
-      addChatMessage("in", a, Number(e.ts) || Date.now(), e.id),
+      addChatMessage("in", a, Number(e.ts) || Date.now(), e.id, e.replyTo),
       (remoteTyping = !1),
       clearTimeout(remoteTypingTimer),
       (remoteTypingTimer = null),
@@ -5947,6 +6115,10 @@ function receiveChatMessage(e, t) {
     )
       try {
         t.send({ type: "chat-ack", id: e.id, room: config.roomKey });
+        // Chat screen open -> mark as read so partner sees blue ticks.
+        if ("flex" === chatModal.style.display) {
+          t.send({ type: "chat-read", id: e.id, room: config.roomKey });
+        }
       } catch (e) {}
     "flex" !== chatModal.style.display &&
       (chatUnread++, updateChatBadge(), showToast(`💬 ${a.slice(0, 42)}`));
@@ -5986,15 +6158,39 @@ function sendPresenceSignal(e) {
     return !1;
   }
 }
+let partnerLastSeen = 0;
+function waLastSeenText() {
+  if (partnerInChat) return "Online • P2P encrypted";
+  if (!partnerLastSeen) return "Last seen recently • P2P encrypted";
+  const d = new Date(partnerLastSeen), now = new Date();
+  let when;
+  if (d.toDateString() === now.toDateString()) {
+    when = "today at " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: !0 });
+  } else {
+    const y = new Date(now); y.setDate(y.getDate() - 1);
+    when = d.toDateString() === y.toDateString()
+      ? "yesterday at " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: !0 })
+      : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+  }
+  return "last seen " + when + " • P2P encrypted";
+}
+function updateChatHeaderStatus() {
+  try {
+    const el = document.getElementById("chatPartnerStatus");
+    if (!el || waChatMode === "saved") return;
+    el.innerText = waLastSeenText();
+  } catch (e) {}
+}
 function handleChatPresence(e) {
   ((partnerInChat = !!e.active),
     partnerInChat
       ? (clearTimeout(partnerPresenceTimer),
         (partnerPresenceTimer = setTimeout(() => {
-          ((partnerInChat = !1), updatePresencePeek());
+          ((partnerInChat = !1), (partnerLastSeen = Date.now()), updatePresencePeek(), updateChatHeaderStatus());
         }, 5e3)))
-      : (clearTimeout(partnerPresenceTimer), (partnerPresenceTimer = null)),
-    updatePresencePeek());
+      : (clearTimeout(partnerPresenceTimer), (partnerPresenceTimer = null), (partnerLastSeen = Date.now())),
+    updatePresencePeek(),
+    updateChatHeaderStatus());
 }
 function startPresenceHeartbeat() {
   try {
@@ -6044,7 +6240,11 @@ function notifyTyping() {
 }
 function showRemoteTyping(e) {
   (chatPartnerStatus &&
-    (chatPartnerStatus.textContent = "Online • P2P encrypted"),
+    (chatPartnerStatus.textContent = e
+      ? "typing..."
+      : partnerInChat
+        ? "Online • P2P encrypted"
+        : waLastSeenText()),
     updatePresencePeek());
 }
 function handleChatTyping(e) {
@@ -6189,6 +6389,7 @@ function openChat() {
     (chatModal.style.display = "flex"),
     (chatUnread = 0),
     updateChatBadge(),
+    markChatRead(),
     renderChat(),
     showRemoteTyping(remoteTyping),
     peer && peerReady && ensureChatConnection(2500).catch(() => {}),
@@ -6254,21 +6455,25 @@ async function sendChatMessage() {
   if (!e) return;
   if (waChatMode === "saved") {
     const arr = loadSavedMessages();
-    arr.push({ id: makeCallId(), dir: "out", text: e, ts: Date.now(), kind: "text" });
+    arr.push({ id: makeCallId(), dir: "out", text: e, ts: Date.now(), kind: "text",
+      ...(pendingReply ? { replyTo: pendingReply } : {}) });
     saveSavedMessages(arr);
     chatInput.value = "";
     emojiPanel.classList.add("hidden");
     syncComposerToggle();
+    clearReply();
     renderChat();
     return;
   }
   const t = makeCallId(),
     a = Date.now(),
-    i = { type: "chat", id: t, text: e, ts: a, room: config.roomKey };
-  (addChatMessage("out", e, a, t),
+    i = { type: "chat", id: t, text: e, ts: a, room: config.roomKey,
+      ...(pendingReply ? { replyTo: pendingReply } : {}) };
+  (addChatMessage("out", e, a, t, pendingReply),
     (chatInput.value = ""),
     emojiPanel.classList.add("hidden"),
     syncComposerToggle(),
+    clearReply(),
     stopTyping());
   let n = openChatConn();
   if (!n)
@@ -11654,6 +11859,56 @@ function setupDebugUi() {
     r && r.addEventListener("click", hardResetConnection),
     c && c.addEventListener("click", openDebugPanel));
 }
+function setupChatMessageActions() {
+  if (!chatMessagesEl) return;
+  let pressTimer = null, pressEl = null, pressX = 0, pressY = 0;
+  const getBubbleData = (node) => {
+    const b = node && node.closest ? node.closest("[data-chat-id]") : null;
+    return b ? { id: b.dataset.chatId, text: b.dataset.chatText || "", dir: b.dataset.chatDir || "in", el: b, box: b.getBoundingClientRect() } : null;
+  };
+  const onPress = (x, y, target) => {
+    const d = getBubbleData(target);
+    if (!d || !d.id) return;
+    pressEl = d.el; pressX = x; pressY = y;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => showChatActionMenu(x, y, d.id, d.text, d.dir), 550);
+  };
+  const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; };
+  chatMessagesEl.addEventListener("touchstart", (ev) => {
+    const t = ev.touches[0]; if (t) onPress(t.clientX, t.clientY, ev.target);
+  }, { passive: !0 });
+  chatMessagesEl.addEventListener("touchend", cancelPress, { passive: !0 });
+  chatMessagesEl.addEventListener("touchmove", cancelPress, { passive: !0 });
+  chatMessagesEl.addEventListener("mousedown", (ev) => onPress(ev.clientX, ev.clientY, ev.target));
+  chatMessagesEl.addEventListener("mouseup", cancelPress);
+  chatMessagesEl.addEventListener("mouseleave", cancelPress);
+  chatMessagesEl.addEventListener("contextmenu", (ev) => {
+    const d = getBubbleData(ev.target);
+    if (d && d.id) { ev.preventDefault(); showChatActionMenu(ev.clientX, ev.clientY, d.id, d.text, d.dir); }
+  });
+  // Menu actions
+  chatActionMenu && chatActionMenu.querySelectorAll("[data-act]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const id = pendingActionId, text = chatActionMenu.dataset.text || "", dir = chatActionMenu.dataset.dir;
+      const act = b.getAttribute("data-act");
+      const name = dir === "out" ? (config.myRole === "user1" ? "You" : "You") : (chatPartnerName && chatPartnerName.innerText.trim()) || "Friend";
+      if (act === "reply") setReply(id, text, name);
+      else if (act === "react") showReactionBar(pressX || 100, pressY || 200);
+      else if (act === "forward") forwardMessage(id);
+      else if (act === "delete") deleteMessage(id);
+    });
+  });
+  chatReactionBar && chatReactionBar.querySelectorAll("[data-emoji]").forEach((b) => {
+    b.addEventListener("click", () => reactToMessage(pendingActionId, b.getAttribute("data-emoji")));
+  });
+  // Dismiss on outside tap
+  document.addEventListener("click", (ev) => {
+    if (chatActionMenu && !chatActionMenu.classList.contains("hidden") && !chatActionMenu.contains(ev.target) && !(chatMessagesEl && chatMessagesEl.contains(ev.target))) hideChatActionMenu();
+    if (chatReactionBar && !chatReactionBar.classList.contains("hidden") && !chatReactionBar.contains(ev.target)) hideChatActionMenu();
+  });
+  const rcancel = document.getElementById("chatReplyCancel");
+  rcancel && rcancel.addEventListener("click", clearReply);
+}
 function setupWhatsAppUi() {
   const nav = document.getElementById("waNav");
   nav && nav.querySelectorAll("button[data-tab]").forEach((b) =>
@@ -11730,6 +11985,7 @@ function setupWhatsAppUi() {
     showActiveCall();
     startCall(!1);
   });
+  setupChatMessageActions();
   switchWaTab("chats");
 }
 installDebugHooks();

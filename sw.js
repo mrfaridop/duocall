@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v134-wa-polish';
+const CACHE_NAME = 'duocall-v135-chat-actions';
 const CORE_ASSETS = [
   './',
   './index.html',
