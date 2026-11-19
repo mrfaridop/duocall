@@ -503,6 +503,38 @@
     }
     #chatModal.wa-chat .wa-input::placeholder { color: #8696a0; }
     #chatModal.wa-chat .wa-round { background: #e9edef !important; color: #54656f !important; }
+
+    /* Calls history tab (WhatsApp "Calls") */
+    .wa-calls {
+      position: absolute; top: 0; bottom: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 100%; max-width: 28rem; z-index: 12;
+      display: flex; flex-direction: column; background: var(--wa-bg);
+      color: var(--wa-ink);
+    }
+    .wa-calls.hidden { display: none !important; }
+    .wa-call-row { background: #fff; border-bottom: 1px solid var(--wa-line); }
+
+    /* WhatsApp-style active call screen */
+    body.wa-in-call #callView main {
+      background: radial-gradient(circle at 50% 28%, #173d33 0%, #0b141a 62%) !important;
+    }
+    body.wa-in-call #bitratePanel,
+    body.wa-in-call #audioSpectrum { display: none !important; }
+    body.wa-in-call #activeControls {
+      background: transparent !important; border: 0 !important;
+      box-shadow: none !important; padding: 6px 4px 10px !important;
+    }
+    body.wa-in-call #activeControls button:not(#btnEndCall) {
+      width: 52px !important; height: 52px !important;
+      background: #202c33 !important; color: #fff !important;
+      font-size: 18px !important;
+    }
+    body.wa-in-call #activeControls #btnEndCall {
+      width: 60px !important; height: 60px !important;
+      background: #ea0038 !important; font-size: 22px !important;
+    }
+    body.wa-in-call #callBackToChatsBtn { display: none !important; }
   </style>
   <script>
     (function () {
@@ -851,6 +883,26 @@
     <button id="waNewChatBtn" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-2xl" title="New chat">
       <i class="fa-solid fa-plus"></i>
     </button>
+  </div>
+
+  <!-- WHATSAPP-STYLE CALLS HISTORY -->
+  <div id="waCalls" class="wa-calls w-full max-w-md hidden">
+    <header class="w-full px-4 pt-3 pb-3 flex items-center justify-between" style="background:#f0f2f5;border-bottom:1px solid var(--wa-line)">
+      <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Calls</h1>
+      <button id="waCallsMenuBtn" class="text-lg text-[#54656f]" title="More"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+    </header>
+    <div class="px-4 pb-2">
+      <div class="wa-search flex items-center gap-3 rounded-xl px-4 py-2.5 shadow-sm">
+        <i class="fa-solid fa-magnifying-glass text-sm"></i>
+        <input id="waCallsSearch" type="text" class="flex-1 text-sm" placeholder="Search" autocomplete="off">
+      </div>
+    </div>
+    <div class="flex gap-2 px-4 py-2">
+      <button data-callchip="all" class="wa-chip active shrink-0 px-3 py-1.5 rounded-full text-xs">All</button>
+      <button data-callchip="missed" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">Missed</button>
+    </div>
+    <div id="waCallsList" class="flex-1 min-h-0 overflow-y-auto"></div>
+    <button id="waCallsFab" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-xl" title="New call"><i class="fa-solid fa-phone-plus"></i></button>
   </div>
 
   <!-- BOTTOM NAV -->

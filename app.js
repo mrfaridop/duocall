@@ -1999,7 +1999,7 @@ function initPeer() {
           closeCameraTest(),
           (chatModal.style.display = "none"),
           emojiPanel.classList.add("hidden"),
-          (() => { try { switchWaTab("calls"); } catch (err) {} })(),
+          (() => { try { showActiveCall(); } catch (err) {} })(),
           incomingCallModal.classList.remove("hidden"),
           (callStateLabel.innerText = "Incoming call..."),
           playRingtone(),
@@ -3710,7 +3710,7 @@ function cancelOutgoingCall() {
   isStartingCall && ((callCancelled = !0), endCall(!1, "Call cancelled"));
 }
 async function startCall(e = !1) {
-  try { switchWaTab("calls"); } catch (err) {}
+  try { showActiveCall(); } catch (err) {}
   if (isStartingCall) return void showToast("Cancelling call...");
   // DIRECT-CALL: must be paired with a friend before calling.
   if (!getTargetPeerId())
@@ -4142,6 +4142,7 @@ function setupCallEvents(e, t, a = !1, i = !1) {
     cancelControls.classList.add("hidden"),
     cancelControls.classList.remove("flex"),
     activeControls.classList.remove("hidden"),
+    document.body.classList.add("wa-in-call"),
     ensureCallStability(),
     notifyNativeCallState(!0),
     e.on("iceStateChanged", (t) => {
@@ -4314,7 +4315,8 @@ function showReconnectEndControls() {
   (dialControls.classList.add("hidden"),
     cancelControls.classList.add("hidden"),
     cancelControls.classList.remove("flex"),
-    activeControls.classList.remove("hidden"));
+    activeControls.classList.remove("hidden"),
+    document.body.classList.add("wa-in-call"));
 }
 function scheduleReconnect(e) {
   if (!reconnectState || !reconnectState.initiator) return;
@@ -5067,6 +5069,8 @@ function endCall(e = !1, t = "", a = {}) {
     cancelControls.classList.add("hidden"),
     cancelControls.classList.remove("flex"),
     activeControls.classList.add("hidden"),
+    document.body.classList.remove("wa-in-call"),
+    (() => { try { if (waTab === "calls") switchWaTab("calls"); } catch (err) {} })(),
     pulseEffect.classList.remove("voice-pulse"),
     resetCallControls(),
     (callStateLabel.innerText = t || (e ? "Call Ended" : "Ready to call")),
@@ -5541,7 +5545,9 @@ function renderChatBubble(e) {
 function renderChat() {
   const e = waChatMode === "saved" ? loadSavedMessages() : loadChatHistory();
   (e.length
-    ? ((chatMessagesEl.innerHTML = e.map(renderChatBubble).join("")),
+    ? ((chatMessagesEl.innerHTML =
+        '<div class="flex justify-center my-2"><span class="px-3 py-1 rounded-lg bg-white/85 text-[10px] font-medium text-gray-600 shadow-sm">TODAY</span></div>' +
+        e.map(renderChatBubble).join("")),
       (chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight))
     : (chatMessagesEl.innerHTML =
         '<p class="text-center text-xs text-gray-500 py-10">Chat shuru karo 👋</p>'),
@@ -5554,6 +5560,7 @@ const SAVED_KEY = "duocall-saved-v1",
   FAV_KEY = "duocall-fav-v1";
 let waTab = "chats",
   waChip = "all",
+  waCallChip = "all",
   waChatMode = "friend";
 
 function loadSavedMessages() {
@@ -5677,6 +5684,69 @@ function openWaChat(mode) {
   renderChat();
   setTimeout(() => { try { chatInput.focus(); } catch (e) {} }, 150);
 }
+function waIsCallActive() {
+  try {
+    const ac = document.getElementById("activeControls");
+    return !!(ac && !ac.classList.contains("hidden")) ||
+      document.body.classList.contains("wa-in-call");
+  } catch (e) { return !1; }
+}
+function renderWaCalls() {
+  const el = document.getElementById("waCallsList");
+  if (!el) return;
+  const search = document.getElementById("waCallsSearch");
+  const q = ((search && search.value) || "").trim().toLowerCase();
+  let rows = loadHistory();
+  if (waCallChip === "missed") {
+    rows = rows.filter((r) => /missed|no answer|fail|declin|cancel/i.test(String(r.status || "")));
+  }
+  if (q) rows = rows.filter((r) => (String(r.status || "") + " " + (r.withVideo ? "video" : "voice")).toLowerCase().includes(q));
+  if (!rows.length) {
+    el.innerHTML = '<p class="text-center text-xs text-gray-500 py-10">Koi call nahi</p>';
+    return;
+  }
+  el.innerHTML = rows.map((r) => {
+    const missed = /missed|no answer|fail|declin|cancel/i.test(String(r.status || ""));
+    const col = missed ? "#e53935" : "#111b21";
+    const d = new Date(r.at || Date.now()).toLocaleString("en-IN", {
+      day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: !0,
+    });
+    const dur = r.duration ? (r.duration >= 60 ? Math.floor(r.duration / 60) + "m " + (r.duration % 60) + "s" : r.duration + "s") : "";
+    return `<div class="wa-call-row flex items-center gap-3 px-4 py-3 cursor-pointer" data-wacall="${r.withVideo ? "video" : "voice"}">
+      <div class="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-white" style="background:${missed ? "#fdecec" : "#e6f4ee"};color:${col}">
+        <i class="fa-solid ${r.withVideo ? "fa-video" : "fa-phone"} text-base"></i>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-semibold truncate" style="color:${col}">Friend</div>
+        <div class="text-[11px] text-gray-500 truncate">
+          <i class="fa-solid ${r.direction === "incoming" ? "fa-arrow-down-left" : "fa-arrow-up-right"} mr-1"></i>${d}${dur ? " · " + dur : ""}
+        </div>
+      </div>
+      <button class="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-white" style="background:#00a884" data-waredial="${r.withVideo ? "video" : "voice"}" title="Call back">
+        <i class="fa-solid ${r.withVideo ? "fa-video" : "fa-phone"} text-xs"></i>
+      </button>
+    </div>`;
+  }).join("");
+  el.querySelectorAll("[data-waredial]").forEach((b) => {
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      showActiveCall();
+      startCall(b.getAttribute("data-waredial") === "video");
+    });
+  });
+}
+function showActiveCall() {
+  const home = document.getElementById("waHome"),
+    calls = document.getElementById("waCalls"),
+    call = document.getElementById("callView"),
+    nav = document.getElementById("waNav"),
+    more = document.getElementById("waMore");
+  home && home.classList.add("hidden");
+  calls && calls.classList.add("hidden");
+  more && (more.style.display = "none");
+  if (call) call.style.display = "flex";
+  nav && nav.classList.add("hidden");
+}
 function setWaChip(chip) {
   waChip = chip;
   document.querySelectorAll("#waChips button").forEach((b) => {
@@ -5697,10 +5767,18 @@ function switchWaTab(tab) {
     renderWaChatList();
   } else if (tab === "calls") {
     home && home.classList.add("hidden");
-    if (call) call.style.display = "flex";
-    // The nav sits above the call screen and hides its bottom call buttons.
-    // Hide it while calling; the header arrow takes the user back to Chats.
-    nav && nav.classList.add("hidden");
+    const calls = document.getElementById("waCalls");
+    if (waIsCallActive()) {
+      calls && calls.classList.add("hidden");
+      if (call) call.style.display = "flex";
+      // Nav would cover the bottom call buttons — hide while in a call.
+      nav && nav.classList.add("hidden");
+    } else {
+      if (call) call.style.display = "none";
+      calls && calls.classList.remove("hidden");
+      nav && nav.classList.remove("hidden");
+      renderWaCalls();
+    }
     // Chat / music overlays are fixed full-screen (z-45/47). Without closing
     // them, switching from a chat call leaves the chat sitting on top of the
     // call UI. Closing here also covers outgoing + incoming call entry points.
@@ -10137,7 +10215,7 @@ function resumeAudioContexts() {
         )
       : (closeCameraTest(),
         setupModal.classList.add("hidden"),
-        (() => { try { switchWaTab("calls"); } catch (err) {} })(),
+        (() => { try { showActiveCall(); } catch (err) {} })(),
         incomingCallModal.classList.remove("hidden"),
         (callStateLabel.innerText = "Incoming call..."),
         playRingtone(),
@@ -11561,8 +11639,26 @@ function setupWhatsAppUi() {
   document.getElementById("callBackToChatsBtn")?.addEventListener("click", () => switchWaTab("chats"));
   document.getElementById("waNewChatBtn")?.addEventListener("click", () => openWaChat("friend"));
   document.getElementById("waCameraBtn")?.addEventListener("click", () => {
-    switchWaTab("calls");
+    showActiveCall();
     try { openCameraTest(); } catch (e) {}
+  });
+  document.querySelectorAll("[data-callchip]").forEach((b) =>
+    b.addEventListener("click", () => {
+      waCallChip = b.getAttribute("data-callchip");
+      document.querySelectorAll("[data-callchip]").forEach((x) =>
+        x.classList.toggle("active", x === b));
+      renderWaCalls();
+    }));
+  const csearch = document.getElementById("waCallsSearch");
+  csearch && csearch.addEventListener("input", renderWaCalls);
+  document.getElementById("waCallsFab")?.addEventListener("click", () => {
+    if (!getTargetPeerId()) { showToast("Pehle friend se pair karo"); return; }
+    showActiveCall();
+    startCall(!1);
+  });
+  document.getElementById("waCallsMenuBtn")?.addEventListener("click", () => {
+    const m = document.getElementById("waMore");
+    if (m) m.style.display = "flex";
   });
   document.getElementById("waMenuBtn")?.addEventListener("click", () => {
     const m = document.getElementById("waMore");
@@ -11590,12 +11686,12 @@ function setupWhatsAppUi() {
     cc = document.getElementById("chatVoiceCallBtn");
   vc && vc.addEventListener("click", () => {
     if (waChatMode === "saved") return;
-    switchWaTab("calls");
+    showActiveCall();
     startCall(!0);
   });
   cc && cc.addEventListener("click", () => {
     if (waChatMode === "saved") return;
-    switchWaTab("calls");
+    showActiveCall();
     startCall(!1);
   });
   switchWaTab("chats");
