@@ -5669,7 +5669,7 @@ function renderWaChatList() {
       ? '<span class="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white"></span>' : "";
     const pin = favs[r.mode] ? '<i class="fa-solid fa-thumbtack text-gray-400 text-[10px] mr-1"></i>' : "";
     return `<div class="wa-row flex items-center gap-3 px-4 py-3 cursor-pointer" data-wachat="${r.mode}">
-      <div class="relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center font-semibold text-lg ${r.mode === "saved" ? "bg-emerald-100 text-emerald-700" : "bg-emerald-700 text-white"}">${r.mode === "saved" ? "💾" : escapeChatHtml(String((partnerName && partnerName.innerText.trim()) || "F").slice(0, 1).toUpperCase())}${onlineDot}</div>
+      <div class="relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center font-semibold text-lg ${r.mode === "saved" ? "bg-emerald-100 text-emerald-700" : "wa-avatar text-white"}">${r.mode === "saved" ? "💾" : escapeChatHtml(String((partnerName && partnerName.innerText.trim()) || "F").slice(0, 1).toUpperCase())}${onlineDot}</div>
       <div class="flex-1 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold text-sm truncate text-[#111b21]">${escapeChatHtml(r.name)}</span>
@@ -5855,6 +5855,14 @@ function switchWaTab(tab) {
 }
 /* WhatsApp-style Updates (status) screen — uses real presence data. */
 function renderWaUpdates() {
+  try {
+    const ms = document.getElementById("waMusicCardStatus");
+    if (ms) {
+      const playing = music && music.playing;
+      const title = (() => { try { return currentMusicItem() && (currentMusicItem().title || "Music"); } catch (e) { return null; } })();
+      ms.innerText = playing ? ("▶ " + (title || "Now playing")) : "Saath me YouTube / radio suno";
+    }
+  } catch (e) {}
   const row = document.getElementById("waStatusRow");
   if (row) {
     const online = partnerInChat || (() => {
@@ -11981,6 +11989,11 @@ function setupWhatsAppUi() {
     showActiveCall();
     startCall(!1);
   });
+  document.getElementById("waMusicCard")?.addEventListener("click", () => {
+    try {
+      openMusicRoom && openMusicRoom().catch(() => {});
+    } catch (e) {}
+  });
   document.getElementById("waCallsMenuBtn")?.addEventListener("click", () => switchWaTab("settings"));
   document.getElementById("waMenuBtn")?.addEventListener("click", () => switchWaTab("settings"));
   document.getElementById("waUpdatesSettingsBtn")?.addEventListener("click", () => switchWaTab("settings"));
@@ -11997,7 +12010,12 @@ function setupWhatsAppUi() {
   fwd("moreHistory", "historyBtn");
   fwd("moreShare", "shareLinkBtn");
   fwd("moreSettings", "toggleSetupModal");
-  fwd("moreNumber", "dialNumberBtn");
+  // Call by number → Calls tab par le jao aur input focus karo
+  document.getElementById("moreNumber")?.addEventListener("click", () => {
+    if (waMore) { waMore.style.display = "none"; waMore.classList.add("hidden"); }
+    switchWaTab("calls");
+    setTimeout(() => { try { document.getElementById("dialNumberInput")?.focus(); } catch (e) {} }, 100);
+  });
   fwd("moreDebug", "openDebugBtn");
   fwd("waRefreshBtn", "appRefreshBtn");
   const vc = document.getElementById("chatVideoCallBtn"),

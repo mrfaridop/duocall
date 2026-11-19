@@ -28,15 +28,15 @@
       height: 100%;
       overflow: hidden;
       overscroll-behavior: none;
-      background-color: #0b141a;
+      background-color: #f0f2f5;
       -webkit-text-size-adjust: 100%;
       text-size-adjust: 100%;
     }
 
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
-      background-color: #0b141a;
-      color: #e9edef;
+      background-color: #f0f2f5;
+      color: #111b21;
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
 
@@ -468,6 +468,8 @@
     .wa-chip.active { background: #d9f3e9; border-color: #b8e4cf; color: var(--wa-teal); font-weight: 700; }
     .wa-row { background: #ffffff; border-bottom: 1px solid var(--wa-line); }
     .wa-row:active { background: #f6f7f8; }
+    .wa-avatar { background: linear-gradient(135deg, #00a884 0%, #008069 100%) !important; }
+    .wa-section-label { color: var(--wa-teal); font-weight: 700; letter-spacing: .04em; }
     .wa-fab { background: var(--wa-green); box-shadow: 0 4px 10px rgba(0,0,0,.18); }
     .wa-nav {
       position: absolute; bottom: 0; left: 50%;
@@ -561,13 +563,35 @@
       background: #ea0038 !important; font-size: 22px !important;
     }
     body.wa-in-call #callBackToChatsBtn { display: none !important; }
-    /* WhatsApp call screen: no dialer / number bar / top header while connected */
-    body.wa-in-call #numberDialBar,
-    body.wa-in-call #dialNumberHint,
+    /* Purana dark header redundant — sab features naye tabs/settings me hain */
+    #callTopHeader { display: none !important; }
+    /* Call screen keeps its dark WhatsApp-style background */
+    #callView { background: #0b141a !important; }
+    /* WhatsApp call screen: no dialer / top header while connected */
     body.wa-in-call #dialControls,
     body.wa-in-call #callTopHeader { display: none !important; }
     /* Let the call area breathe: full height, centered avatar */
     body.wa-in-call #callView main { padding-bottom: 8px !important; }
+
+    /* ===== UNIFIED LIGHT THEME for all overlays ===== */
+    /* Incoming call — WhatsApp light-green screen */
+    #incomingCallModal {
+      background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
+      color: #111b21 !important;
+    }
+    #incomingCallModal h3 { color: #111b21 !important; }
+    #incomingCallModal p,
+    #incomingCallModal span { color: #54656f !important; }
+    /* Music room — light */
+    #musicRoom { background: #f0f2f5 !important; color: #111b21 !important; }
+    #musicRoom header { background: #f0f2f5 !important; border-bottom-color: #e9edef !important; }
+    #musicRoom header h2, #musicRoom header p { color: #111b21 !important; }
+    /* Setup / history / effects / debug modals — light cards */
+    #setupModal > div, #historyModal > div, #effectsPanel > div, #debugModal > div {
+      background: #ffffff !important; color: #111b21 !important;
+      border-color: #e9edef !important;
+    }
+    #setupModal h3, #historyModal h2, #effectsPanel h2, #debugModal h2 { color: #111b21 !important; }
   </style>
   <script>
     (function () {
@@ -765,7 +789,7 @@
     <!-- INCOMING CALL MODAL OVERLAY -->
     <div id="incomingCallModal" class="absolute inset-0 bg-[#0b141a]/95 backdrop-blur-md z-40 flex flex-col justify-between items-center py-14 px-6 hidden">
       <div class="text-center mt-6">
-        <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">WhatsApp Audio Call</span>
+        <span class="text-xs font-semibold uppercase tracking-wider">DuoCall Call</span>
         <h3 id="incomingCallerName" class="text-2xl font-bold text-white mt-2">Friend</h3>
         <p class="text-sm text-gray-300 mt-1">Incoming call...</p>
       </div>
@@ -803,17 +827,7 @@
     <!-- BOTTOM CALL CONTROL PANEL -->
     <div class="z-20 w-full flex flex-col items-center gap-4">
       
-      <!-- WhatsApp-style: call by phone number -->
-      <div id="numberDialBar" class="w-full flex items-center gap-2 px-1">
-        <div class="flex-1 min-w-0 flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#111b21] border border-zinc-700 focus-within:border-emerald-500">
-          <i class="fa-solid fa-phone text-emerald-400 text-sm shrink-0"></i>
-          <input id="dialNumberInput" type="tel" inputmode="tel" class="w-full bg-transparent text-sm text-white outline-none placeholder-gray-500" placeholder="Friend ka number daalein" autocomplete="off" spellcheck="false">
-        </div>
-        <button id="dialNumberBtn" class="shrink-0 w-11 h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white flex items-center justify-center shadow-lg shadow-emerald-900/40" title="Number par call karein">
-          <i class="fa-solid fa-phone"></i>
-        </button>
-      </div>
-      <p id="dialNumberHint" class="text-[11px] text-gray-500 -mt-3 px-2 text-center"></p>
+      <!-- Number dialing ab Calls tab par hai (upar) — yahan duplicate nahi -->
 
       <!-- Idle Dial Buttons (When not in call) -->
       <div id="dialControls" class="w-full flex items-center justify-center gap-5">
@@ -936,6 +950,17 @@
       <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Calls</h1>
       <button id="waCallsMenuBtn" class="text-lg text-[#54656f]" title="More"><i class="fa-solid fa-ellipsis-vertical"></i></button>
     </header>
+    <!-- Call by number — ab Calls tab par hi (dhoondhne ki zarurat nahi) -->
+    <div class="px-4 pb-2 pt-1">
+      <div class="flex items-center gap-2">
+        <div class="flex-1 min-w-0 flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white border border-[var(--wa-line)]">
+          <i class="fa-solid fa-phone text-emerald-500 text-sm shrink-0"></i>
+          <input id="dialNumberInput" type="tel" inputmode="tel" class="w-full bg-transparent text-sm outline-none placeholder-gray-400" placeholder="Number se call karein" autocomplete="off" spellcheck="false">
+        </div>
+        <button id="dialNumberBtn" class="shrink-0 w-11 h-11 rounded-full bg-[#00a884] active:scale-95 text-white flex items-center justify-center shadow-md" title="Call"><i class="fa-solid fa-phone"></i></button>
+      </div>
+      <p id="dialNumberHint" class="text-[11px] text-gray-500 px-1 pt-1"></p>
+    </div>
     <div class="px-4 pb-2">
       <div class="wa-search flex items-center gap-3 rounded-xl px-4 py-2.5 shadow-sm">
         <i class="fa-solid fa-magnifying-glass text-sm"></i>
@@ -957,9 +982,18 @@
       <button id="waUpdatesSettingsBtn" class="text-lg text-[#54656f]" title="Settings"><i class="fa-solid fa-gear"></i></button>
     </header>
     <div id="waUpdatesList" class="flex-1 min-h-0 overflow-y-auto">
-      <div class="px-4 pt-3 pb-1 text-[11px] font-bold text-gray-500 uppercase tracking-wide">Status</div>
+      <div class="px-4 pt-3 pb-1 text-[11px] font-bold wa-section-label uppercase tracking-wide">Status</div>
       <div id="waStatusRow" class="wa-row flex items-center gap-3 px-4 py-3"></div>
-      <div class="px-4 pt-4 pb-2 text-[11px] font-bold text-gray-500 uppercase tracking-wide">Recent</div>
+      <div class="px-4 pt-4 pb-2 text-[11px] font-bold wa-section-label uppercase tracking-wide">Listen Together</div>
+      <button id="waMusicCard" class="wa-row w-full flex items-center gap-3 px-4 py-3 text-left active:bg-gray-50">
+        <div class="w-12 h-12 shrink-0 rounded-full bg-emerald-700 text-white flex items-center justify-center text-xl"><i class="fa-solid fa-music"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold text-sm text-[#111b21]">Music room</div>
+          <div id="waMusicCardStatus" class="text-xs text-gray-500 truncate">Saath me YouTube / radio suno</div>
+        </div>
+        <i class="fa-solid fa-chevron-right text-gray-400 text-sm"></i>
+      </button>
+      <div class="px-4 pt-4 pb-2 text-[11px] font-bold wa-section-label uppercase tracking-wide">Recent</div>
       <div id="waUpdatesRecent" class="px-4 text-sm text-gray-500 text-xs leading-relaxed">
         Paired friend ki online presence aur battery yahan dikh jayegi.
       </div>
@@ -975,7 +1009,7 @@
   </nav>
 
   <!-- SETTINGS SCREEN (WhatsApp-style) -->
-  <div id="waMore" class="wa-calls hidden fixed inset-0 z-[44]" style="display:none">
+  <div id="waMore" class="wa-calls hidden" style="display:none;z-index:44">
     <div class="w-full max-w-md h-full mx-auto flex flex-col bg-[#f0f2f5] text-[#111b21]">
       <header class="w-full px-4 pt-4 pb-3 flex items-center justify-between" style="background:#f0f2f5;border-bottom:1px solid var(--wa-line)">
         <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Settings</h1>
