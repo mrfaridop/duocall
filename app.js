@@ -5778,6 +5778,29 @@ function renderWaCalls() {
   });
 }
 function showActiveCall() {
+  // A call takes over the UI — mark Calls as the active tab so that when it
+  // ends, endCall() always restores a valid screen (not a blank one) even if
+  // the call arrived while the user was in Chat / Updates / Settings.
+  waTab = "calls";
+  // An incoming/outgoing call must be visible from ANY screen — chat,
+  // settings, music/YouTube, debug, camera. Close/minimize every full-screen
+  // overlay first so none of them can cover the call UI (they had higher
+  // z-index than the call screen).
+  try {
+    const music = document.getElementById("musicRoom");
+    if (music) { music.classList.add("music-room-minimized"); music.style.display = "none"; }
+    if (chatModal) chatModal.style.display = "none";
+    if (emojiPanel) emojiPanel.classList.add("hidden");
+    if (typeof hideChatActionMenu === "function") hideChatActionMenu();
+    // These overlays are class-based ("hidden"); setting inline display:none
+    // would stop them reopening, so only toggle the class.
+    ["setupModal", "historyModal", "effectsPanel", "debugModal", "cameraTestModal"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("hidden");
+    });
+    // Photo viewer uses inline display too — close it properly.
+    if (typeof closePhotoViewer === "function") closePhotoViewer();
+  } catch (e) {}
   const home = document.getElementById("waHome"),
     calls = document.getElementById("waCalls"),
     updates = document.getElementById("waUpdates"),

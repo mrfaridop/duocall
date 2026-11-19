@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v144-resumefix';
+const CACHE_NAME = 'duocall-v145-incomingcall';
 const CORE_ASSETS = [
   './',
   './index.html',
