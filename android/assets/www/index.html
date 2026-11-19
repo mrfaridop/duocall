@@ -451,7 +451,10 @@
     .wa-home.hidden { display: none !important; }
     .wa-callview.hidden { display: none !important; }
     .wa-home header { background: #f0f2f5; border-bottom: 1px solid var(--wa-line); }
-    .wa-search { background: #ffffff; color: var(--wa-muted); }
+    .wa-search { background: #ffffff; color: var(--wa-muted); border: 1px solid var(--wa-line); }
+    /* Call control labels under icons (WhatsApp style) */
+    .wa-call-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+    .wa-call-btn span { font-size: 10px; color: #e9edef; }
     .wa-search input { background: transparent; outline: none; color: var(--wa-ink); }
     .wa-search input::placeholder { color: #8696a0; }
     .wa-chip { border: 1px solid #d8dee3; color: #54656f; background: #ffffff; }
@@ -489,10 +492,26 @@
     .wa-bubble-in {
       background: var(--wa-in); color: var(--wa-ink);
       border-radius: 8px; box-shadow: 0 1px 0.5px rgba(11,20,26,.13);
+      position: relative;
     }
     .wa-bubble-out {
       background: var(--wa-out); color: var(--wa-ink);
       border-radius: 8px; box-shadow: 0 1px 0.5px rgba(11,20,26,.13);
+      position: relative;
+    }
+    /* WhatsApp-style bubble tails (CSS triangle, no image assets) */
+    .wa-bubble-in::before,
+    .wa-bubble-out::after {
+      content: ""; position: absolute; top: 0; width: 0; height: 0;
+      border-style: solid;
+    }
+    .wa-bubble-in::before {
+      left: -7px; border-width: 8px 8px 0 0;
+      border-color: var(--wa-in) transparent transparent transparent;
+    }
+    .wa-bubble-out::after {
+      right: -7px; border-width: 8px 0 0 8px;
+      border-color: var(--wa-out) transparent transparent transparent;
     }
     .wa-time { color: #667781; font-size: 10px; }
     .wa-tick { color: var(--wa-tick); }
@@ -806,25 +825,34 @@
       <!-- Active In-Call Controls (WhatsApp style floating toolbar) -->
       <div id="activeControls" class="w-full py-4 px-2 rounded-3xl bg-[#202c33]/90 backdrop-blur-md border border-white/5 flex items-center justify-around shadow-2xl hidden">
         
-        <!-- Toggle Microphone Button -->
-        <button id="btnToggleMic" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
-          <i class="fa-solid fa-microphone" id="micIcon"></i>
-        </button>
+        <!-- Toggle Microphone Button (WhatsApp: icon + label) -->
+        <div class="wa-call-btn">
+          <button id="btnToggleMic" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
+            <i class="fa-solid fa-microphone" id="micIcon"></i>
+          </button>
+          <span>Mute</span>
+        </div>
 
         <!-- Toggle Video / Camera Button -->
-        <button id="btnToggleCam" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
-          <i class="fa-solid fa-video" id="camIcon"></i>
-        </button>
+        <div class="wa-call-btn">
+          <button id="btnToggleCam" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
+            <i class="fa-solid fa-video" id="camIcon"></i>
+          </button>
+          <span>Video</span>
+        </div>
 
         <!-- Flip Camera Button (Mobile) -->
         <button id="btnFlipCam" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
           <i class="fa-solid fa-camera-rotate"></i>
         </button>
 
-        <!-- Speaker Toggle -->
-        <button id="btnToggleSpeaker" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Speaker">
-          <i class="fa-solid fa-volume-high" id="speakerIcon"></i>
-        </button>
+        <!-- Speaker Toggle (label) -->
+        <div class="wa-call-btn">
+          <button id="btnToggleSpeaker" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Speaker">
+            <i class="fa-solid fa-volume-high" id="speakerIcon"></i>
+          </button>
+          <span>Speaker</span>
+        </div>
 
         <!-- Snapchat-style Effects -->
         <button id="btnOpenEffects" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Filters & Voice">
@@ -842,10 +870,13 @@
           <span id="musicCallBadge" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse border border-[#202c33]"></span>
         </button>
 
-        <!-- End Call Button -->
-        <button id="btnEndCall" class="w-12 h-12 rounded-full bg-red-600 hover:bg-red-700 active:scale-90 flex items-center justify-center text-white text-lg shadow-lg shadow-red-900/50 transition">
-          <i class="fa-solid fa-phone-slash"></i>
-        </button>
+        <!-- End Call Button (label) -->
+        <div class="wa-call-btn">
+          <button id="btnEndCall" class="w-12 h-12 rounded-full bg-red-600 hover:bg-red-700 active:scale-90 flex items-center justify-center text-white text-lg shadow-lg shadow-red-900/50 transition">
+            <i class="fa-solid fa-phone-slash"></i>
+          </button>
+          <span>End</span>
+        </div>
 
       </div>
 
@@ -1323,7 +1354,7 @@
         <button id="btnVoice" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 flex items-center justify-center transition" title="Voice note">
           <i id="btnVoiceIcon" class="fa-solid fa-microphone text-sm"></i>
         </button>
-        <button id="btnSendChat" class="w-9 h-9 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white transition" title="Send">
+        <button id="btnSendChat" class="w-9 h-9 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 items-center justify-center text-white transition hidden" title="Send" style="display:none">
           <i class="fa-solid fa-paper-plane text-xs"></i>
         </button>
       </div>

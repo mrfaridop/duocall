@@ -5542,11 +5542,19 @@ function renderChatBubble(e) {
   }
   return `\n      <div class="flex ${t ? "justify-end" : "justify-start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm leading-snug ${n}">\n          <div class="whitespace-pre-wrap break-words">${escapeChatHtml(e.text)}</div>\n          ${c}\n        </div>\n      </div>`;
 }
+function waChatDateLabel(ts) {
+  const d = new Date(ts || Date.now()), now = new Date();
+  if (d.toDateString() === now.toDateString()) return "TODAY";
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "YESTERDAY";
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase();
+}
 function renderChat() {
   const e = waChatMode === "saved" ? loadSavedMessages() : loadChatHistory();
   (e.length
     ? ((chatMessagesEl.innerHTML =
-        '<div class="flex justify-center my-2"><span class="px-3 py-1 rounded-lg bg-white/85 text-[10px] font-medium text-gray-600 shadow-sm">TODAY</span></div>' +
+        '<div class="flex justify-center my-2"><span class="px-3 py-1 rounded-lg bg-white/85 text-[10px] font-medium text-gray-600 shadow-sm">' +
+        waChatDateLabel(e[0].ts) + '</span></div>' +
         e.map(renderChatBubble).join("")),
       (chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight))
     : (chatMessagesEl.innerHTML =
@@ -6225,6 +6233,22 @@ function insertEmoji(e) {
   } catch (e) {}
   chatInput.focus();
 }
+function syncComposerToggle() {
+  try {
+    const hasText = !!(chatInput.value && chatInput.value.trim());
+    const send = document.getElementById("btnSendChat"),
+      voice = document.getElementById("btnVoice"),
+      attach = document.getElementById("btnAttach"),
+      cam = document.getElementById("btnCamera");
+    if (send) {
+      send.style.display = hasText ? "flex" : "none";
+      send.classList.toggle("hidden", !hasText);
+    }
+    if (voice) voice.style.display = hasText ? "none" : "flex";
+    if (attach) attach.style.display = hasText ? "none" : "flex";
+    if (cam) cam.style.display = hasText ? "none" : "flex";
+  } catch (e) {}
+}
 async function sendChatMessage() {
   const e = (chatInput.value || "").trim();
   if (!e) return;
@@ -6234,6 +6258,7 @@ async function sendChatMessage() {
     saveSavedMessages(arr);
     chatInput.value = "";
     emojiPanel.classList.add("hidden");
+    syncComposerToggle();
     renderChat();
     return;
   }
@@ -6243,6 +6268,7 @@ async function sendChatMessage() {
   (addChatMessage("out", e, a, t),
     (chatInput.value = ""),
     emojiPanel.classList.add("hidden"),
+    syncComposerToggle(),
     stopTyping());
   let n = openChatConn();
   if (!n)
@@ -9797,7 +9823,10 @@ function skipMusicSeconds(e) {
   chatInput.addEventListener("keydown", (e) => {
     "Enter" === e.key && (e.preventDefault(), sendChatMessage());
   }),
-  chatInput.addEventListener("input", notifyTyping),
+  chatInput.addEventListener("input", () => {
+    notifyTyping();
+    syncComposerToggle();
+  }),
   (emojiGrid.innerHTML = CHAT_EMOJIS.map(
     (e) =>
       `<button type="button" class="emoji-btn text-xl leading-none py-1.5 rounded-lg hover:bg-zinc-800 active:scale-90 transition" data-emoji="${e}">${e}</button>`,
