@@ -5756,12 +5756,19 @@ function setWaChip(chip) {
 }
 function switchWaTab(tab) {
   waTab = tab;
+  // Stale call state must not block tab switching.
+  try {
+    const ac = document.getElementById("activeControls");
+    if (!ac || ac.classList.contains("hidden")) document.body.classList.remove("wa-in-call");
+  } catch (e) {}
   const home = document.getElementById("waHome"),
     call = document.getElementById("callView"),
     more = document.getElementById("waMore"),
     nav = document.getElementById("waNav");
   if (tab === "chats") {
     home && home.classList.remove("hidden");
+    const calls = document.getElementById("waCalls");
+    calls && calls.classList.add("hidden");
     if (call) call.style.display = "none";
     nav && nav.classList.remove("hidden");
     renderWaChatList();
