@@ -2002,7 +2002,7 @@ function initPeer() {
           closeCameraTest(),
           (chatModal.style.display = "none"),
           emojiPanel.classList.add("hidden"),
-          (() => { try { showActiveCall(); } catch (err) {} })(),
+          (() => { try { showActiveCall(!0); } catch (err) {} })(),
           incomingCallModal.classList.remove("hidden"),
           (callStateLabel.innerText = "Incoming call..."),
           playRingtone(),
@@ -3908,6 +3908,8 @@ async function acceptIncomingCall() {
     closeIncomingNotification(),
     incomingCallModal.classList.add("hidden"),
     (callStateLabel.innerText = "Connecting..."));
+  // Incoming modal hid the call screen behind it — bring it back on accept.
+  try { showActiveCall(); } catch (err) {}
   try {
     const e = currentCall,
       t = e.metadata?.hasVideo || !1;
@@ -5777,7 +5779,7 @@ function renderWaCalls() {
     });
   });
 }
-function showActiveCall() {
+function showActiveCall(hideCallView) {
   // A call takes over the UI — mark Calls as the active tab so that when it
   // ends, endCall() always restores a valid screen (not a blank one) even if
   // the call arrived while the user was in Chat / Updates / Settings.
@@ -5811,7 +5813,9 @@ function showActiveCall() {
   calls && calls.classList.add("hidden");
   updates && updates.classList.add("hidden");
   more && (more.style.display = "none");
-  if (call) call.style.display = "flex";
+  // While the incoming modal is up, hide the callscreen behind it — otherwise
+  // both screens render on top of each other (overlapping buttons/text).
+  if (call) call.style.display = hideCallView ? "none" : "flex";
   nav && nav.classList.add("hidden");
 }
 /* Step back from the call screen to the Calls tab. The WebRTC call (if any)
@@ -10533,7 +10537,7 @@ function resumeAudioContexts() {
         )
       : (closeCameraTest(),
         setupModal.classList.add("hidden"),
-        (() => { try { showActiveCall(); } catch (err) {} })(),
+        (() => { try { showActiveCall(!0); } catch (err) {} })(),
         incomingCallModal.classList.remove("hidden"),
         (callStateLabel.innerText = "Incoming call..."),
         playRingtone(),
