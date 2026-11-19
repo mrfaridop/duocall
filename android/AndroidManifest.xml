@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.duocall.app"
-    android:versionCode="61"
-    android:versionName="1.4.56">
+    android:versionCode="62"
+    android:versionName="1.4.57">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -37,6 +37,8 @@
         android:label="DuoCall"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
