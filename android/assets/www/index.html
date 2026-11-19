@@ -428,6 +428,80 @@
       overflow: hidden !important;
       justify-content: center !important;
     }
+
+    /* ===== WhatsApp-style light Home + Chat ===== */
+    :root {
+      --wa-green: #00a884;
+      --wa-teal: #008069;
+      --wa-bg: #f0f2f5;
+      --wa-ink: #111b21;
+      --wa-muted: #667781;
+      --wa-line: #e9edef;
+      --wa-out: #d9fdd3;
+      --wa-in: #ffffff;
+      --wa-tick: #53bdeb;
+    }
+    .wa-home {
+      position: absolute; top: 0; bottom: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 100%; max-width: 28rem; z-index: 12;
+      display: flex; flex-direction: column;
+      background: var(--wa-bg); color: var(--wa-ink);
+    }
+    .wa-home.hidden { display: none !important; }
+    .wa-callview.hidden { display: none !important; }
+    .wa-home header { background: #f0f2f5; border-bottom: 1px solid var(--wa-line); }
+    .wa-search { background: #ffffff; color: var(--wa-muted); }
+    .wa-search input { background: transparent; outline: none; color: var(--wa-ink); }
+    .wa-search input::placeholder { color: #8696a0; }
+    .wa-chip { border: 1px solid #d8dee3; color: #54656f; background: #ffffff; }
+    .wa-chip.active { background: #d9f3e9; border-color: #b8e4cf; color: var(--wa-teal); font-weight: 700; }
+    .wa-row { background: #ffffff; border-bottom: 1px solid var(--wa-line); }
+    .wa-row:active { background: #f6f7f8; }
+    .wa-fab { background: var(--wa-green); box-shadow: 0 4px 10px rgba(0,0,0,.18); }
+    .wa-nav {
+      position: absolute; bottom: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 100%; max-width: 28rem; z-index: 26;
+      display: flex; align-items: stretch; justify-content: space-around;
+      background: #ffffff; border-top: 1px solid var(--wa-line);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .wa-nav button { flex: 1; padding: 8px 0 10px; color: #667781; font-size: 11px; font-weight: 600; }
+    .wa-nav button.active { color: var(--wa-teal); }
+    .wa-nav button.active .wa-nav-pill { background: #d9f3e9; }
+    .wa-nav-pill { display: inline-flex; padding: 3px 14px; border-radius: 999px; }
+    .wa-nav-pill i { font-size: 18px; }
+    .wa-badge { background: var(--wa-green); color: #fff; border-radius: 999px; min-width: 18px; height: 18px; font-size: 10px; }
+    .wa-dot { background: var(--wa-green); }
+
+    /* Light WhatsApp chat screen */
+    #chatModal.wa-chat { background: #f0f2f5 !important; color: var(--wa-ink) !important; }
+    #chatModal.wa-chat header { background: #f0f2f5 !important; border-bottom-color: var(--wa-line) !important; }
+    #chatModal.wa-chat .wa-chat-head-title { color: var(--wa-ink); }
+    #chatModal.wa-chat .wa-chat-head-sub { color: var(--wa-muted); }
+    #chatModal.wa-chat .wa-chat-icon { color: #54656f; }
+    .wa-wallpaper {
+      background-color: #efeae2;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44'%3E%3Cg fill='none' stroke='%23d8d2c4' stroke-width='1.4' opacity='.55'%3E%3Ccircle cx='11' cy='11' r='4'/%3E%3Cpath d='M26 7h12v10H26z'/%3E%3Cpath d='M8 30l7 8M15 30l-7 8'/%3E%3Cpath d='M30 30c4-4 9 2 5 6-3 3-8-1-5-6z'/%3E%3C/g%3E%3C/svg%3E");
+    }
+    .wa-bubble-in {
+      background: var(--wa-in); color: var(--wa-ink);
+      border-radius: 8px; box-shadow: 0 1px 0.5px rgba(11,20,26,.13);
+    }
+    .wa-bubble-out {
+      background: var(--wa-out); color: var(--wa-ink);
+      border-radius: 8px; box-shadow: 0 1px 0.5px rgba(11,20,26,.13);
+    }
+    .wa-time { color: #667781; font-size: 10px; }
+    .wa-tick { color: var(--wa-tick); }
+    #chatModal.wa-chat .wa-composer { background: #f0f2f5 !important; border-top-color: var(--wa-line) !important; }
+    #chatModal.wa-chat .wa-input {
+      background: #ffffff !important; color: var(--wa-ink) !important;
+      border-color: #e9edef !important;
+    }
+    #chatModal.wa-chat .wa-input::placeholder { color: #8696a0; }
+    #chatModal.wa-chat .wa-round { background: #e9edef !important; color: #54656f !important; }
   </style>
   <script>
     (function () {
@@ -489,6 +563,9 @@
   </script>
 </head>
 <body class="h-[100dvh] w-full flex flex-col justify-between items-center overflow-hidden overscroll-none selection:bg-teal-700 selection:text-white">
+
+  <!-- CALL VIEW (existing calling screen, shown from the Calls tab) -->
+  <div id="callView" class="wa-callview w-full max-w-md flex-col" style="display:none">
 
   <!-- TOP BAR -->
   <header class="w-full max-w-md px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21] z-20">
@@ -738,6 +815,64 @@
 
     </div>
   </main>
+  </div><!-- /callView -->
+
+  <!-- WHATSAPP-STYLE HOME (Chats list) -->
+  <div id="waHome" class="wa-home w-full max-w-md">
+    <header class="w-full px-4 pt-3 pb-3 flex items-center justify-between">
+      <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">DuoCall</h1>
+      <div class="flex items-center gap-4 text-[#54656f]">
+        <button id="waCameraBtn" class="text-lg" title="Camera test"><i class="fa-solid fa-camera"></i></button>
+        <button id="waMenuBtn" class="text-lg" title="More options"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+      </div>
+    </header>
+
+    <div class="px-4 pb-2">
+      <div class="wa-search flex items-center gap-3 rounded-xl px-4 py-2.5 shadow-sm">
+        <i class="fa-solid fa-magnifying-glass text-sm"></i>
+        <input id="waSearch" type="text" class="flex-1 text-sm" placeholder="Search" autocomplete="off">
+        <button id="waSearchClear" class="hidden text-xs text-gray-400"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+
+    <div id="waChips" class="flex gap-2 px-4 py-2 overflow-x-auto">
+      <button data-chip="all" class="wa-chip active shrink-0 px-3 py-1.5 rounded-full text-xs">All</button>
+      <button data-chip="unread" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">Unread</button>
+      <button data-chip="fav" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">Favourites</button>
+      <button data-chip="people" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">People</button>
+    </div>
+
+    <div id="waChatList" class="flex-1 min-h-0 overflow-y-auto"></div>
+
+    <button id="waNewChatBtn" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-2xl" title="New chat">
+      <i class="fa-solid fa-plus"></i>
+    </button>
+  </div>
+
+  <!-- BOTTOM NAV -->
+  <nav id="waNav" class="wa-nav w-full max-w-md">
+    <button data-tab="chats" class="active"><span class="wa-nav-pill"><i class="fa-regular fa-message"></i></span><br>Chats</button>
+    <button data-tab="calls"><span class="wa-nav-pill"><i class="fa-solid fa-phone"></i></span><br>Calls</button>
+    <button data-tab="more"><span class="wa-nav-pill"><i class="fa-solid fa-bars"></i></span><br>More</button>
+  </nav>
+
+  <!-- MORE SHEET -->
+  <div id="waMore" class="hidden fixed inset-0 z-[44] bg-black/40 flex items-end justify-center" style="display:none">
+    <div class="w-full max-w-md bg-white rounded-t-3xl p-5 pb-8 shadow-2xl text-[#111b21]">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base font-bold">More</h2>
+        <button id="waMoreClose" class="text-gray-500 text-lg"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs font-semibold">
+        <button id="moreMusic" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🎵 Listen Together</button>
+        <button id="moreHistory" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🕘 Call history</button>
+        <button id="moreShare" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🔗 Invite link</button>
+        <button id="moreSettings" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">⚙️ Settings</button>
+        <button id="moreNumber" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">📞 Call by number</button>
+        <button id="moreDebug" class="p-3 rounded-xl bg-[#f0f2f5] active:bg-[#e4e7ea]">🛠️ Debug</button>
+      </div>
+    </div>
+  </div>
 
   <!-- QUICK ROOM & PROFILE CONFIG MODAL -->
   <div id="setupModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
@@ -1055,23 +1190,27 @@
   </div>
 
   <!-- CHAT OVERLAY (Snapchat-style input with left emoji button) -->
-  <div id="chatModal" class="fixed inset-0 z-[45] bg-[#0b141a] flex-col hidden" style="display:none">
-    <header class="w-full px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21]">
+  <div id="chatModal" class="wa-chat fixed inset-0 z-[45] bg-[#f0f2f5] flex-col hidden" style="display:none">
+    <header class="w-full px-3 py-2.5 flex items-center justify-between border-b wa-border bg-[#f0f2f5]">
       <div class="flex items-center gap-2">
-        <button id="closeChatBtn" class="p-2 -ml-2 text-gray-300 hover:text-white active:scale-90 transition" title="Back">
+        <button id="closeChatBtn" class="p-2 -ml-1 wa-chat-icon active:scale-90 transition" title="Back">
           <i class="fa-solid fa-arrow-left text-lg"></i>
         </button>
         <div id="chatAvatar" class="w-9 h-9 rounded-full bg-emerald-700 flex items-center justify-center text-white font-bold shadow-md">
           <i class="fa-solid fa-user text-sm"></i>
         </div>
         <div>
-          <h2 id="chatPartnerName" class="text-sm font-semibold leading-tight">Friend</h2>
-          <p id="chatPartnerStatus" class="text-[11px] text-emerald-400">Online • P2P encrypted</p>
+          <h2 id="chatPartnerName" class="wa-chat-head-title text-sm font-semibold leading-tight">Friend</h2>
+          <p id="chatPartnerStatus" class="wa-chat-head-sub text-[11px]">Online • P2P encrypted</p>
         </div>
       </div>
-      <button id="clearChatBtn" class="p-2 text-gray-400 hover:text-red-400 active:scale-90 transition" title="Clear chat">
-        <i class="fa-solid fa-trash-can text-sm"></i>
-      </button>
+      <div class="flex items-center gap-1">
+        <button id="chatVideoCallBtn" class="p-2 wa-chat-icon active:scale-90 transition" title="Video call"><i class="fa-solid fa-video text-base"></i></button>
+        <button id="chatVoiceCallBtn" class="p-2 wa-chat-icon active:scale-90 transition" title="Voice call"><i class="fa-solid fa-phone text-base"></i></button>
+        <button id="clearChatBtn" class="p-2 wa-chat-icon active:scale-90 transition" title="Clear chat">
+          <i class="fa-solid fa-ellipsis-vertical text-sm"></i>
+        </button>
+      </div>
     </header>
 
     <!-- Floating draggable PiP (friend's live video) in chat -->
@@ -1080,7 +1219,7 @@
       <div class="absolute top-1 left-1 flex items-center gap-1 text-[9px] bg-emerald-600/95 px-1.5 py-0.5 rounded-full text-white font-bold"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>LIVE</div>
     </div>
 
-    <div id="chatMessages" class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2"></div>
+    <div id="chatMessages" class="wa-wallpaper flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2"></div>
 
     <!-- Snapchat-style presence peek: partner avatar bottom-left + typing bubble -->
     <div id="chatPresencePeek" class="hidden absolute left-2 bottom-16 z-20 pointer-events-none">
@@ -1093,7 +1232,7 @@
       </div>
     </div>
 
-    <div class="px-3 pt-2 pb-4 border-t wa-border bg-[#111b21]">
+    <div class="wa-composer px-3 pt-2 pb-4 border-t wa-border bg-[#f0f2f5]">
       <!-- Emoji panel (opens from the bottom-left emoji button) -->
       <div id="emojiPanel" class="hidden pb-3">
         <div id="emojiGrid" class="grid grid-cols-8 gap-1 max-h-44 overflow-y-auto"></div>
@@ -1113,19 +1252,22 @@
 
       <div class="flex items-center gap-1.5">
         <!-- Snapchat-style emoji button, bottom-left for both users -->
-        <button id="btnEmoji" class="w-9 h-9 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 text-lg leading-none flex items-center justify-center transition" title="Emoji">
+        <button id="btnEmoji" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 text-lg leading-none flex items-center justify-center transition" title="Emoji">
           😊
         </button>
         <input id="chatInput" type="text" maxlength="1000" autocomplete="off" enterkeyhint="send"
-          class="flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500"
+          class="wa-input flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-white border border-[#e9edef] text-sm focus:outline-none"
           placeholder="Message">
-        <button id="btnPhoto" class="w-9 h-9 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-emerald-400 transition" title="Photo bhejo">
-          <i class="fa-solid fa-image text-sm"></i>
+        <button id="btnAttach" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 flex items-center justify-center transition" title="Attach photo">
+          <i class="fa-solid fa-paperclip text-sm"></i>
         </button>
-        <button id="btnVoice" class="w-9 h-9 shrink-0 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-emerald-400 transition" title="Voice note">
+        <button id="btnCamera" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 flex items-center justify-center transition" title="Camera">
+          <i class="fa-solid fa-camera text-sm"></i>
+        </button>
+        <button id="btnVoice" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 flex items-center justify-center transition" title="Voice note">
           <i id="btnVoiceIcon" class="fa-solid fa-microphone text-sm"></i>
         </button>
-        <button id="btnSendChat" class="w-9 h-9 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white shadow-lg shadow-emerald-900/40 transition" title="Send">
+        <button id="btnSendChat" class="w-9 h-9 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white transition" title="Send">
           <i class="fa-solid fa-paper-plane text-xs"></i>
         </button>
       </div>

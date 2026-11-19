@@ -1999,6 +1999,7 @@ function initPeer() {
           closeCameraTest(),
           (chatModal.style.display = "none"),
           emojiPanel.classList.add("hidden"),
+          (() => { try { switchWaTab("calls"); } catch (err) {} })(),
           incomingCallModal.classList.remove("hidden"),
           (callStateLabel.innerText = "Incoming call..."),
           playRingtone(),
@@ -3709,6 +3710,7 @@ function cancelOutgoingCall() {
   isStartingCall && ((callCancelled = !0), endCall(!1, "Call cancelled"));
 }
 async function startCall(e = !1) {
+  try { switchWaTab("calls"); } catch (err) {}
   if (isStartingCall) return void showToast("Cancelling call...");
   // DIRECT-CALL: must be paired with a friend before calling.
   if (!getTargetPeerId())
@@ -5516,39 +5518,193 @@ function renderChatBubble(e) {
     a = new Date(e.ts || Date.now()).toLocaleTimeString("en-IN", {
       hour: "2-digit",
       minute: "2-digit",
+      hour12: !0,
     }),
-    i = `text-[10px] mt-1 text-right ${t ? "text-emerald-200/70" : "text-gray-400"}`,
-    n = t
-      ? "bg-[#005c4b] text-white rounded-br-md"
-      : "bg-[#202c33] text-gray-100 rounded-bl-md",
-    c = `${a}${t ? `<span class="ml-1">${e.delivered ? "✓✓" : "✓"}</span>` : ""}`;
+    n = t ? "wa-bubble-out rounded-br-none" : "wa-bubble-in rounded-bl-none",
+    c = `<div class="wa-time mt-0.5 text-right">${a}${
+      t ? `<span class="wa-tick ml-1">${e.delivered ? "✓✓" : "✓"}</span>` : ""
+    }</div>`;
   if ("photo" === e.kind) {
-    const t = Math.max(1, Number(e.w) || 4),
-      a = Math.max(1, Number(e.h) || 3),
-      i = `width:220px;max-width:68vw;aspect-ratio:${t}/${a}`;
-    return `\n      <div class="flex justify-${"out" === e.dir ? "end" : "start"}">\n        <div class="max-w-[78%] p-1.5 rounded-2xl ${"out" === e.dir ? "bg-[#005c4b] rounded-br-md" : "bg-[#202c33] rounded-bl-md"}">\n          <div data-photo-slot="${escapeChatHtml(e.photoId || "")}" class="rounded-xl bg-zinc-700/60 cursor-pointer overflow-hidden" style="${i}"></div>\n          <div class="text-[10px] mt-1 pr-1 text-right ${"out" === e.dir ? "text-emerald-200/70" : "text-gray-400"}">${c}</div>\n        </div>\n      </div>`;
+    const w = Math.max(1, Number(e.w) || 4),
+      h = Math.max(1, Number(e.h) || 3),
+      style = `width:220px;max-width:68vw;aspect-ratio:${w}/${h}`;
+    return `\n      <div class="flex justify-${t ? "end" : "start"}">\n        <div class="max-w-[78%] p-1 rounded-xl ${n}">\n          <div data-photo-slot="${escapeChatHtml(e.photoId || "")}" class="rounded-lg bg-zinc-200 cursor-pointer overflow-hidden" style="${style}"></div>\n          ${c}\n        </div>\n      </div>`;
   }
   if ("audio" === e.kind) {
-    const e2 = [
-      6, 12, 18, 10, 22, 14, 24, 8, 16, 22, 12, 20, 9, 15, 23, 11, 17, 7,
-    ]
-      .map(
-        (e) =>
-          `<span class="w-[3px] rounded-full bg-current opacity-70" style="height:${e}px"></span>`,
-      )
+    const bars = [6, 12, 18, 10, 22, 14, 24, 8, 16, 22, 12, 20, 9, 15, 23, 11, 17, 7]
+      .map((v) => `<span class="w-[3px] rounded-full bg-current opacity-70" style="height:${v}px"></span>`)
       .join("");
-    return `\n      <div class="flex justify-${"out" === e.dir ? "end" : "start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-2xl text-sm ${n}">\n          <div class="flex items-center gap-2">\n            <button data-audio="${escapeChatHtml(e.mediaId || "")}" class="w-9 h-9 shrink-0 rounded-full bg-white/10 flex items-center justify-center active:scale-90">\n              <i class="fa-solid fa-play text-xs" data-audio-icon></i>\n            </button>\n            <div class="flex items-center gap-[2px] h-6 text-emerald-300">${e2}</div>\n            <span class="text-[10px] font-mono shrink-0">${formatMediaDuration(e.duration)}</span>\n          </div>\n          <div class="${i}">${c}</div>\n        </div>\n      </div>`;
+    return `\n      <div class="flex justify-${t ? "end" : "start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm ${n}">\n          <div class="flex items-center gap-2">\n            <button data-audio="${escapeChatHtml(e.mediaId || "")}" class="w-9 h-9 shrink-0 rounded-full bg-black/5 flex items-center justify-center active:scale-90">\n              <i class="fa-solid fa-play text-xs" data-audio-icon></i>\n            </button>\n            <div class="flex items-center gap-[2px] h-6 text-emerald-700">${bars}</div>\n            <span class="text-[10px] font-mono shrink-0">${formatMediaDuration(e.duration)}</span>\n          </div>\n          ${c}\n        </div>\n      </div>`;
   }
-  return `\n      <div class="flex ${t ? "justify-end" : "justify-start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-2xl text-sm leading-snug ${n}">\n          <div class="whitespace-pre-wrap break-words">${escapeChatHtml(e.text)}</div>\n          <div class="${i}">${c}</div>\n        </div>\n      </div>`;
+  return `\n      <div class="flex ${t ? "justify-end" : "justify-start"}">\n        <div class="max-w-[78%] px-3 py-2 rounded-xl text-sm leading-snug ${n}">\n          <div class="whitespace-pre-wrap break-words">${escapeChatHtml(e.text)}</div>\n          ${c}\n        </div>\n      </div>`;
 }
 function renderChat() {
-  const e = loadChatHistory();
+  const e = waChatMode === "saved" ? loadSavedMessages() : loadChatHistory();
   (e.length
     ? ((chatMessagesEl.innerHTML = e.map(renderChatBubble).join("")),
       (chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight))
     : (chatMessagesEl.innerHTML =
         '<p class="text-center text-xs text-gray-500 py-10">Chat shuru karo 👋</p>'),
     hydrateChatMediaSlots());
+  try { renderWaChatList(); } catch (err) {}
+}
+
+/* ================= WhatsApp-style Home / Chat ================= */
+const SAVED_KEY = "duocall-saved-v1",
+  FAV_KEY = "duocall-fav-v1";
+let waTab = "chats",
+  waChip = "all",
+  waChatMode = "friend";
+
+function loadSavedMessages() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]");
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function saveSavedMessages(a) {
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(a.slice(-200))); } catch (e) {}
+}
+function loadWaFavs() {
+  try {
+    const raw = localStorage.getItem(FAV_KEY);
+    if (raw === null) return { friend: !0, saved: !0 };
+    const o = JSON.parse(raw || "{}");
+    return o && typeof o === "object" ? o : {};
+  } catch (e) { return { friend: !0, saved: !0 }; }
+}
+function saveWaFavs(o) {
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(o)); } catch (e) {}
+}
+function waPreview(msg) {
+  if (!msg) return "Tap to chat 👋";
+  if (msg.kind === "photo") return "📷 Photo";
+  if (msg.kind === "audio") return "🎤 Voice note";
+  return String(msg.text || "").slice(0, 60);
+}
+function waTime(ts) {
+  const d = new Date(ts || Date.now()), now = new Date();
+  const hm = d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+  if (d.toDateString() === now.toDateString()) return hm;
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "2-digit" });
+}
+function waLast(mode) {
+  const arr = mode === "saved" ? loadSavedMessages() : loadChatHistory();
+  return arr.length ? arr[arr.length - 1] : null;
+}
+function renderWaChatList() {
+  const el = document.getElementById("waChatList");
+  if (!el) return;
+  const search = document.getElementById("waSearch");
+  const q = ((search && search.value) || "").trim().toLowerCase();
+  const favs = loadWaFavs();
+  const rows = [
+    { mode: "friend", name: "Friend", kind: "person" },
+    { mode: "saved", name: "Saved Messages", kind: "saved" },
+  ].filter((r) => {
+    if (waChip === "unread") return r.mode === "friend" && (chatUnread || 0) > 0;
+    if (waChip === "fav") return !!favs[r.mode];
+    if (waChip === "people") return r.kind === "person";
+    return !0;
+  }).filter((r) => {
+    if (!q) return !0;
+    return (r.name + " " + waPreview(waLast(r.mode))).toLowerCase().includes(q);
+  });
+  if (!rows.length) {
+    el.innerHTML = '<p class="text-center text-xs text-gray-500 py-10">Koi chat nahi</p>';
+    return;
+  }
+  el.innerHTML = rows.map((r) => {
+    const last = waLast(r.mode);
+    const unread = r.mode === "friend" ? (chatUnread || 0) : 0;
+    const tick = last && last.dir === "out" ? '<span class="wa-tick">✓✓</span> ' : "";
+    return `<div class="wa-row flex items-center gap-3 px-4 py-3 cursor-pointer" data-wachat="${r.mode}">
+      <div class="w-12 h-12 shrink-0 rounded-full flex items-center justify-center font-semibold text-lg ${r.mode === "saved" ? "bg-emerald-100 text-emerald-700" : "bg-emerald-700 text-white"}">${r.mode === "saved" ? "💾" : escapeChatHtml(String((partnerName && partnerName.innerText.trim()) || "F").slice(0, 1).toUpperCase())}</div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-sm truncate text-[#111b21]">${escapeChatHtml(r.name)}</span>
+          <span class="text-[10px] text-gray-500 shrink-0">${last ? waTime(last.ts) : ""}</span>
+        </div>
+        <div class="flex items-center justify-between gap-2 mt-0.5">
+          <span class="text-xs text-gray-500 truncate">${tick}${escapeChatHtml(waPreview(last))}</span>
+          <div class="flex items-center gap-2 shrink-0">
+            ${unread ? `<span class="wa-badge px-1.5 text-center leading-[18px]">${unread}</span>` : ""}
+            <button class="text-yellow-500 text-base leading-none" data-wafav="${r.mode}" title="Favourite">${favs[r.mode] ? "★" : "☆"}</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+  el.querySelectorAll("[data-wachat]").forEach((node) => {
+    node.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-wafav]")) return;
+      openWaChat(node.getAttribute("data-wachat"));
+    });
+  });
+  el.querySelectorAll("[data-wafav]").forEach((b) => {
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const f = loadWaFavs();
+      f[b.getAttribute("data-wafav")] = !f[b.getAttribute("data-wafav")];
+      saveWaFavs(f);
+      renderWaChatList();
+    });
+  });
+}
+function openWaChat(mode) {
+  waChatMode = mode === "saved" ? "saved" : "friend";
+  try { sendPresenceSignal(!0); } catch (e) {}
+  try { updateCallPips(); } catch (e) {}
+  const v = document.getElementById("chatVideoCallBtn"),
+    c = document.getElementById("chatVoiceCallBtn");
+  if (waChatMode === "saved") {
+    chatPartnerName.innerText = "Saved Messages";
+    try { chatPartnerStatus.innerText = "Only for you • saved on this device"; } catch (e) {}
+    v && v.classList.add("hidden");
+    c && c.classList.add("hidden");
+  } else {
+    chatPartnerName.innerText = (partnerName && partnerName.innerText.trim()) || "Friend";
+    try { chatPartnerStatus.innerText = "Online • P2P encrypted"; } catch (e) {}
+    v && v.classList.remove("hidden");
+    c && c.classList.remove("hidden");
+    peer && peerReady && ensureChatConnection(2500).catch(() => {});
+  }
+  chatModal.style.display = "flex";
+  chatUnread = 0;
+  updateChatBadge();
+  renderChat();
+  setTimeout(() => { try { chatInput.focus(); } catch (e) {} }, 150);
+}
+function setWaChip(chip) {
+  waChip = chip;
+  document.querySelectorAll("#waChips button").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-chip") === chip);
+  });
+  renderWaChatList();
+}
+function switchWaTab(tab) {
+  waTab = tab;
+  const home = document.getElementById("waHome"),
+    call = document.getElementById("callView"),
+    more = document.getElementById("waMore"),
+    nav = document.getElementById("waNav");
+  if (tab === "chats") {
+    home && home.classList.remove("hidden");
+    if (call) call.style.display = "none";
+    renderWaChatList();
+  } else if (tab === "calls") {
+    home && home.classList.add("hidden");
+    if (call) call.style.display = "flex";
+  } else {
+    if (more) more.style.display = "flex";
+    return;
+  }
+  if (more) more.style.display = "none";
+  nav && nav.querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-tab") === tab);
+  });
 }
 function addChatMessage(e, t, a, i) {
   const n = String(t || "").slice(0, 1e3);
@@ -5557,14 +5713,16 @@ function addChatMessage(e, t, a, i) {
   (i && c.some((e) => e.id === i)) ||
     (c.push({ id: i || makeCallId(), dir: e, text: n, ts: a || Date.now() }),
     saveChatHistory(c),
-    "flex" === chatModal.style.display && renderChat());
+    "flex" === chatModal.style.display && renderChat(),
+    (() => { try { renderWaChatList(); } catch (err) {} })());
 }
 function addMediaChatMessage(e) {
   if (!e || (!e.photoId && !e.mediaId)) return;
   const t = loadChatHistory();
   t.push({ ...e, id: e.id || makeCallId(), ts: e.ts || Date.now() }),
     saveChatHistory(t),
-    "flex" === chatModal.style.display && renderChat();
+    "flex" === chatModal.style.display && renderChat(),
+    (() => { try { renderWaChatList(); } catch (err) {} })();
 }
 function setChatConnection(e) {
   e &&
@@ -5892,6 +6050,11 @@ function setupChatPipDrag() {
   setupFloatingPipDrag(chatPip);
 }
 function openChat() {
+  waChatMode = "friend";
+  try {
+    document.getElementById("chatVideoCallBtn")?.classList.remove("hidden");
+    document.getElementById("chatVoiceCallBtn")?.classList.remove("hidden");
+  } catch (e) {}
   try {
     sendPresenceSignal(!0);
   } catch (e) {}
@@ -5963,6 +6126,15 @@ function insertEmoji(e) {
 async function sendChatMessage() {
   const e = (chatInput.value || "").trim();
   if (!e) return;
+  if (waChatMode === "saved") {
+    const arr = loadSavedMessages();
+    arr.push({ id: makeCallId(), dir: "out", text: e, ts: Date.now(), kind: "text" });
+    saveSavedMessages(arr);
+    chatInput.value = "";
+    emojiPanel.classList.add("hidden");
+    renderChat();
+    return;
+  }
   const t = makeCallId(),
     a = Date.now(),
     i = { type: "chat", id: t, text: e, ts: a, room: config.roomKey };
@@ -9948,6 +10120,7 @@ function resumeAudioContexts() {
         )
       : (closeCameraTest(),
         setupModal.classList.add("hidden"),
+        (() => { try { switchWaTab("calls"); } catch (err) {} })(),
         incomingCallModal.classList.remove("hidden"),
         (callStateLabel.innerText = "Incoming call..."),
         playRingtone(),
@@ -11295,7 +11468,8 @@ function downloadDebugReport() {
 
 /* ================= Wiring ================= */
 function setupMediaUi() {
-  const e = document.getElementById("btnPhoto"),
+  const e = document.getElementById("btnAttach"),
+    cam = document.getElementById("btnCamera"),
     t = document.getElementById("photoInput"),
     a = document.getElementById("btnVoice"),
     i = document.getElementById("voiceSendBtn"),
@@ -11303,6 +11477,17 @@ function setupMediaUi() {
     c = document.getElementById("photoViewer"),
     o = document.getElementById("photoViewerClose");
   (e && t && e.addEventListener("click", () => t.click()),
+    cam &&
+      t &&
+      cam.addEventListener("click", () => {
+        try {
+          t.setAttribute("capture", "environment");
+        } catch (err) {}
+        t.click();
+        try {
+          t.removeAttribute("capture");
+        } catch (err) {}
+      }),
     t && t.addEventListener("change", handlePhotoPick),
     a &&
       a.addEventListener("click", () =>
@@ -11338,9 +11523,69 @@ function setupDebugUi() {
     r && r.addEventListener("click", hardResetConnection),
     c && c.addEventListener("click", openDebugPanel));
 }
+function setupWhatsAppUi() {
+  const nav = document.getElementById("waNav");
+  nav && nav.querySelectorAll("button[data-tab]").forEach((b) =>
+    b.addEventListener("click", () => switchWaTab(b.getAttribute("data-tab"))));
+  document.querySelectorAll("#waChips button").forEach((b) =>
+    b.addEventListener("click", () => setWaChip(b.getAttribute("data-chip"))));
+  const search = document.getElementById("waSearch"),
+    clear = document.getElementById("waSearchClear");
+  search && search.addEventListener("input", () => {
+    clear && clear.classList.toggle("hidden", !search.value);
+    renderWaChatList();
+  });
+  clear && clear.addEventListener("click", () => {
+    if (!search) return;
+    search.value = "";
+    clear.classList.add("hidden");
+    renderWaChatList();
+  });
+  document.getElementById("waNewChatBtn")?.addEventListener("click", () => openWaChat("friend"));
+  document.getElementById("waCameraBtn")?.addEventListener("click", () => {
+    switchWaTab("calls");
+    try { openCameraTest(); } catch (e) {}
+  });
+  document.getElementById("waMenuBtn")?.addEventListener("click", () => {
+    const m = document.getElementById("waMore");
+    if (m) m.style.display = "flex";
+  });
+  document.getElementById("waMoreClose")?.addEventListener("click", () => {
+    const m = document.getElementById("waMore");
+    if (m) m.style.display = "none";
+  });
+  const fwd = (id, target) => {
+    const b = document.getElementById(id), t = document.getElementById(target);
+    b && t && b.addEventListener("click", () => {
+      const m = document.getElementById("waMore");
+      if (m) m.style.display = "none";
+      t.click();
+    });
+  };
+  fwd("moreMusic", "musicTopBtn");
+  fwd("moreHistory", "historyBtn");
+  fwd("moreShare", "shareLinkBtn");
+  fwd("moreSettings", "toggleSetupModal");
+  fwd("moreNumber", "dialNumberBtn");
+  fwd("moreDebug", "openDebugBtn");
+  const vc = document.getElementById("chatVideoCallBtn"),
+    cc = document.getElementById("chatVoiceCallBtn");
+  vc && vc.addEventListener("click", () => {
+    if (waChatMode === "saved") return;
+    switchWaTab("calls");
+    startCall(!0);
+  });
+  cc && cc.addEventListener("click", () => {
+    if (waChatMode === "saved") return;
+    switchWaTab("calls");
+    startCall(!1);
+  });
+  switchWaTab("chats");
+}
 installDebugHooks();
 setupMediaUi();
 setupDebugUi();
+setupWhatsAppUi();
 
 function updatePushDiag() {
   const duo = window.DuoCallNative;
