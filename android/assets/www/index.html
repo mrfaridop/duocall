@@ -592,6 +592,44 @@
       border-color: #e9edef !important;
     }
     #setupModal h3, #historyModal h2, #effectsPanel h2, #debugModal h2 { color: #111b21 !important; }
+
+    /* Music room inner cards — light so nothing looks out of place */
+    #musicNowTitle { color: #111b21 !important; }
+    #musicNowMeta { color: #667781 !important; }
+    #musicRoom .bg-\[\#111b21\] {
+      background: #ffffff !important; border-color: #e9edef !important; color: #111b21 !important;
+    }
+    #musicRoom .bg-\[\#202c33\] {
+      background: #f0f2f5 !important; border-color: #e9edef !important; color: #111b21 !important;
+    }
+    #musicRoom input { color: #111b21 !important; }
+    #musicRoom input::placeholder { color: #8696a0 !important; }
+    /* Dark buttons (chips, Leave, search) keep white text */
+    #musicRoom button { color: #ffffff !important; }
+    /* Header icon buttons (back / resync) need dark color on light header */
+    #closeMusicBtn, #musicResyncBtn { color: #54656f !important; }
+    /* Text/outline buttons need their accent color, not white */
+    #musicLyricsBtn, #musicLyricsBtn i { color: var(--wa-teal) !important; }
+    #musicRoom [id*="Sync"]:not(.bg-zinc-800), #radioSyncBtn { color: var(--wa-teal) !important; }
+    #musicRoom .text-emerald-400, #musicRoom .text-emerald-500 { color: var(--wa-teal) !important; }
+    /* Radio / search chips: light pill, dark text */
+    #musicRoom .radio-chip, #musicRoom .music-chip {
+      background: #e9edef !important; color: #54656f !important;
+      border-color: #d8dee3 !important;
+    }
+    #musicRoom h4 { color: #111b21 !important; }
+    #musicRoom .text-gray-400, #musicRoom .text-gray-500 { color: #54656f !important; }
+    /* Player placeholder stays dark — keep its inner text readable */
+    #musicPlayerPlaceholder .text-gray-400, #musicPlayerPlaceholder .text-gray-500 { color: #9ca3af !important; }
+    #musicLyrics .music-lyrics-line { color: #54656f !important; }
+    #musicLyrics .music-lyrics-line.active { color: var(--wa-teal) !important; }
+    /* Music content: phone par compact, desktop/TV par thoda wider */
+    #musicRoom .shrink-0.max-w-md,
+    #musicScroller > .max-w-md { max-width: 36rem !important; }
+    @media (max-width: 640px) {
+      #musicRoom .shrink-0.max-w-md,
+      #musicScroller > .max-w-md { max-width: 28rem !important; }
+    }
   </style>
   <script>
     (function () {
@@ -972,7 +1010,7 @@
       <button data-callchip="missed" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">Missed</button>
     </div>
     <div id="waCallsList" class="flex-1 min-h-0 overflow-y-auto"></div>
-    <button id="waCallsFab" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-xl" title="New call"><i class="fa-solid fa-phone-plus"></i></button>
+    <button id="waCallsFab" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-2xl" title="New call"><i class="fa-solid fa-phone"></i></button>
   </div>
 
   <!-- WHATSAPP-STYLE UPDATES (status) -->
