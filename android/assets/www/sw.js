@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v143-selfcontained';
+const CACHE_NAME = 'duocall-v144-resumefix';
 const CORE_ASSETS = [
   './',
   './index.html',

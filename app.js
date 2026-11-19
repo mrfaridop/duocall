@@ -12082,6 +12082,31 @@ window.DuoCallBack = function () {
   } catch (e) {}
   return !1;
 };
+/* Called from MainActivity.onResume when returning from background. Clears
+ * stale call-only UI state and repaints the current tab so the screen never
+ * comes back blank/stuck. */
+window.DuoCallResume = function () {
+  try {
+    var ac = document.getElementById("activeControls"),
+      nav = document.getElementById("waNav"),
+      call = document.getElementById("callView");
+    // A backgrounded call screen can leave wa-in-call / nav hidden behind.
+    // If no call is actually active, restore the normal tab UI.
+    var active = !!(ac && !ac.classList.contains("hidden")) || document.body.classList.contains("wa-in-call");
+    if (!active && call && "flex" === call.style.display) {
+      // Call screen was showing but no call is active -> restore Calls tab.
+      backFromCallScreen();
+      return !0;
+    }
+    if (!active && nav && (waTab === "chats" || waTab === "updates" || waTab === "settings")) {
+      nav.classList.remove("hidden");
+    }
+    if (waTab === "calls") renderWaCalls();
+    else if (waTab === "chats") renderWaChatList();
+    else if (waTab === "updates") renderWaUpdates();
+  } catch (e) {}
+  return !0;
+};
 installDebugHooks();
 setupMediaUi();
 setupDebugUi();

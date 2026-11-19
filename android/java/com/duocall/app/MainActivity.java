@@ -501,6 +501,28 @@ public class MainActivity extends Activity {
         super.onResume();
         sTaskRemoved = false;
         sUiVisible = true;
+        // Some devices lose the WebView render surface while the task is in
+        // the background. Without a forced redraw the app comes back as a
+        // solid dark/blank rectangle. Resume WebView processing and recreate
+        // its layer so the whole page composites again.
+        if (webView != null) {
+            try { webView.onResume(); } catch (Throwable ignored) {}
+            webView.post(() -> {
+                try {
+                    webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+                    webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                } catch (Throwable ignored) {}
+                webView.requestLayout();
+                webView.invalidate();
+            });
+            // Let the web app clear any stale call-only state (hidden nav,
+            // wa-in-call flag) and re-render the current tab on resume.
+            try {
+                webView.evaluateJavascript(
+                        "(function(){try{return !!(window.DuoCallResume && window.DuoCallResume());}catch(e){return false;}})()",
+                        null);
+            } catch (Throwable ignored) {}
+        }
     }
 
     @Override
