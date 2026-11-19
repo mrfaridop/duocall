@@ -467,6 +467,7 @@
       background: #ffffff; border-top: 1px solid var(--wa-line);
       padding-bottom: env(safe-area-inset-bottom);
     }
+    .wa-nav.hidden { display: none !important; }
     .wa-nav button { flex: 1; padding: 8px 0 10px; color: #667781; font-size: 11px; font-weight: 600; }
     .wa-nav button.active { color: var(--wa-teal); }
     .wa-nav button.active .wa-nav-pill { background: #d9f3e9; }
@@ -565,11 +566,14 @@
 <body class="h-[100dvh] w-full flex flex-col justify-between items-center overflow-hidden overscroll-none selection:bg-teal-700 selection:text-white">
 
   <!-- CALL VIEW (existing calling screen, shown from the Calls tab) -->
-  <div id="callView" class="wa-callview w-full max-w-md flex-col" style="display:none">
+  <div id="callView" class="wa-callview w-full max-w-md flex-1 min-h-0 flex-col" style="display:none">
 
   <!-- TOP BAR -->
   <header class="w-full max-w-md px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21] z-20">
     <div class="flex items-center space-x-3">
+      <button id="callBackToChatsBtn" class="p-2 -ml-2 rounded-full text-emerald-400 hover:bg-zinc-800 active:scale-90 transition" title="Back to Chats">
+        <i class="fa-solid fa-arrow-left text-base"></i>
+      </button>
       <div class="w-9 h-9 rounded-full bg-emerald-700 flex items-center justify-center text-white font-bold shadow-md">
         <i class="fa-solid fa-lock text-sm"></i>
       </div>

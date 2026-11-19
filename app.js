@@ -5693,10 +5693,14 @@ function switchWaTab(tab) {
   if (tab === "chats") {
     home && home.classList.remove("hidden");
     if (call) call.style.display = "none";
+    nav && nav.classList.remove("hidden");
     renderWaChatList();
   } else if (tab === "calls") {
     home && home.classList.add("hidden");
     if (call) call.style.display = "flex";
+    // The nav sits above the call screen and hides its bottom call buttons.
+    // Hide it while calling; the header arrow takes the user back to Chats.
+    nav && nav.classList.add("hidden");
     // Chat / music overlays are fixed full-screen (z-45/47). Without closing
     // them, switching from a chat call leaves the chat sitting on top of the
     // call UI. Closing here also covers outgoing + incoming call entry points.
@@ -11554,6 +11558,7 @@ function setupWhatsAppUi() {
     clear.classList.add("hidden");
     renderWaChatList();
   });
+  document.getElementById("callBackToChatsBtn")?.addEventListener("click", () => switchWaTab("chats"));
   document.getElementById("waNewChatBtn")?.addEventListener("click", () => openWaChat("friend"));
   document.getElementById("waCameraBtn")?.addEventListener("click", () => {
     switchWaTab("calls");
