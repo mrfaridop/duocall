@@ -1674,19 +1674,33 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && webView != null && webView.canGoBack()) {
-            webView.goBack();
-            return true;
-        }
+        // Let onBackPressed handle BACK so the web app can step back one
+        // screen instead of the WebView navigating history / exiting the app.
         return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-            return;
+        // Ask the web app first: it knows which screen/modal is open and can
+        // go back exactly one step (music -> chats, chat -> list, etc.). This
+        // prevents the hardware/swipe back from backing out of the whole app.
+        if (webView != null) {
+            try {
+                webView.evaluateJavascript(
+                        "(function(){try{return !!(window.DuoCallBack && window.DuoCallBack());}catch(e){return false;}})()",
+                        value -> {
+                            if ("true".equals(value)) return; // JS handled one step back
+                            runOnUiThread(this::backToBackground);
+                        });
+                return;
+            } catch (Throwable ignored) {
+            }
         }
+        backToBackground();
+    }
+
+    /** Fallback when the web app has no screen left to step back from. */
+    private void backToBackground() {
         long now = System.currentTimeMillis();
         if (now - lastBackPress < 2000) {
             // Keep the activity (and WebView) alive in the background so web

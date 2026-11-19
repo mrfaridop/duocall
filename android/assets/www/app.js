@@ -12033,6 +12033,39 @@ function setupWhatsAppUi() {
   setupChatMessageActions();
   switchWaTab("chats");
 }
+/* ---- Hardware / swipe back: step back one screen, never exit the app ----
+ * Called from MainActivity.onBackPressed via evaluateJavascript.
+ * Returns true when a screen was closed (Java must NOT background the app),
+ * false when we're already on the home screen (Java shows the double-back hint).
+ */
+window.DuoCallBack = function () {
+  try {
+    // 1) message action menu / reaction picker / reply bar
+    if (chatActionMenu && !chatActionMenu.classList.contains("hidden")) { hideChatActionMenu(); return !0; }
+    if (chatReactionBar && !chatReactionBar.classList.contains("hidden")) { hideChatActionMenu(); return !0; }
+    if (chatReplyBar && !chatReplyBar.classList.contains("hidden")) { clearReply(); return !0; }
+    if (emojiPanel && !emojiPanel.classList.contains("hidden")) { emojiPanel.classList.add("hidden"); return !0; }
+    // 2) chat screen open -> close chat, stay in Chats tab
+    if (chatModal && "flex" === chatModal.style.display) { closeChat(); return !0; }
+    // 3) music room open -> close it (already in a tab)
+    if (musicRoom && "flex" === musicRoom.style.display && !musicRoom.classList.contains("music-room-minimized")) {
+      closeMusicRoom(); return !0;
+    }
+    // 4) small modals
+    var modals = ["setupModal", "historyModal", "effectsPanel", "debugModal"];
+    for (var i = 0; i < modals.length; i++) {
+      var el = document.getElementById(modals[i]);
+      if (el && !el.classList.contains("hidden")) {
+        el.classList.add("hidden");
+        el.style.display = "none";
+        return !0;
+      }
+    }
+    // 5) Settings / Updates / Calls tab -> go back to Chats
+    if (waTab && waTab !== "chats") { switchWaTab("chats"); return !0; }
+  } catch (e) {}
+  return !1;
+};
 installDebugHooks();
 setupMediaUi();
 setupDebugUi();
