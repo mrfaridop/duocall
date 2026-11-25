@@ -1047,12 +1047,13 @@ function notifyRemoteCancel(callId) {
       callId: callId,
       title: "Call ended",
       message: "DuoCall call ended",
-      priority: 1,
+      priority: 5,
       deviceId: d,
       targetRole: i,
       room: config.roomKey,
     };
-    // Cancel over MQTT first (APK), then ntfy fallback.
+    // Cancel over MQTT first (APK), then ntfy fallback. High priority so the
+    // callee's ringtone stops immediately even if its WebView is backgrounded.
     let mqttOk = !1;
     const native = window.DuoCallNative;
     if (native && "function" == typeof native.publishMqttCall) {
