@@ -596,7 +596,12 @@
       background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
     }
     /* IMPORTANT: incomingCallModal lives INSIDE #callView — never hide
-       callView during an incoming call or the modal disappears too. */
+       callView during an incoming call or the modal disappears too.
+       Instead hide only its SIBLINGS so its back-arrow / "Friend / Incoming
+       call..." / Voice-Video buttons stop overlapping the incoming screen. */
+    body.dc-incoming #callView > :not(#incomingCallModal) {
+      display: none !important;
+    }
     #incomingCallModal.hidden { display: none !important; }
     /* Music room — light */
     #musicRoom { background: #f0f2f5 !important; color: #111b21 !important; }
