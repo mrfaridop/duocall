@@ -5845,10 +5845,11 @@ function showIncomingUi() {
   try {
     const modal = document.getElementById("incomingCallModal");
     const call = document.getElementById("callView");
-    // Do NOT force callView display:none here — on background resume the
-    // parent layout can vanish while the modal is already visible, which
-    // renders a blank white viewport. Just clear any stale inline display.
-    if (call) call.style.removeProperty("display");
+    // Hide the call screen behind the incoming modal. The old white-screen
+    // issue was actually a recursion bug (fixed in v1.4.67), so force-hiding
+    // the callscreen is safe again and stops its Voice/Video buttons and
+    // duplicate "User 1 / Incoming call..." text from overlapping the modal.
+    if (call) call.style.setProperty("display", "none", "important");
     if (modal) {
       modal.classList.remove("hidden");
       modal.style.setProperty("display", "flex", "important");
