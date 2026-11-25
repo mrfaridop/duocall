@@ -23,11 +23,32 @@ public class MusicService extends Service {
     private static final int NOTIF_ID = 4713;
     private static final long WAKE_LOCK_TIMEOUT_MS = 12L * 60L * 60L * 1000L; // 12h safety cap
 
+    private static volatile MusicService sInstance;
+    private static String sTitle = "DuoCall music";
+    private static String sArtist = "Screen off pe music chal raha hai";
+
     private PowerManager.WakeLock wakeLock;
+
+    /** Called from the WebView bridge; only refreshes text, never touches playback. */
+    public static void updateMeta(android.content.Context context, String title, String artist) {
+        sTitle = title == null || title.trim().isEmpty() ? "DuoCall music" : title.trim();
+        sArtist = artist == null || artist.trim().isEmpty()
+                ? "Screen off pe music chal raha hai"
+                : artist.trim();
+        MusicService svc = sInstance;
+        if (svc != null) {
+            try {
+                ((android.app.NotificationManager) context.getSystemService(NOTIFICATION_SERVICE))
+                        .notify(NOTIF_ID, svc.buildNotification());
+            } catch (Throwable ignored) {
+            }
+        }
+    }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        sInstance = this;
         Notifications.ensureChannels(this);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null) {
@@ -79,8 +100,8 @@ public class MusicService extends Service {
         } else {
             b = new Notification.Builder(this);
         }
-        b.setContentTitle("DuoCall music")
-                .setContentText("Screen off pe music chal raha hai")
+        b.setContentTitle(sTitle)
+                .setContentText(sArtist)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -102,6 +123,7 @@ public class MusicService extends Service {
 
     @Override
     public void onDestroy() {
+        sInstance = null;
         try {
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();

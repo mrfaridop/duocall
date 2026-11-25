@@ -457,6 +457,14 @@ const p2pStatusDot = document.getElementById("p2pStatusDot"),
   musicUnmuteBubble = document.getElementById("musicUnmuteBubble"),
   musicNowTitle = document.getElementById("musicNowTitle"),
   musicNowMeta = document.getElementById("musicNowMeta"),
+  dcMusicAmbient = document.getElementById("dcMusicAmbient"),
+  dcMusicAmbientImg = document.getElementById("dcMusicAmbientImg"),
+  dcMusicArtBlur = document.getElementById("musicDirectArtBlur"),
+  dcMusicPill = document.getElementById("dcMusicPill"),
+  dcMusicPillBody = document.getElementById("dcMusicPillBody"),
+  dcMusicPillArt = document.getElementById("dcMusicPillArt"),
+  dcMusicPillTitle = document.getElementById("dcMusicPillTitle"),
+  dcMusicPillIcon = document.getElementById("dcMusicPillIcon"),
   musicTimeNow = document.getElementById("musicTimeNow"),
   musicTimeTotal = document.getElementById("musicTimeTotal"),
   musicSeek = document.getElementById("musicSeek"),
@@ -4135,6 +4143,12 @@ function notifyNativeMusicState(e) {
     const t = window.DuoCallNative;
     t && "function" == typeof t.setMusicActive && t.setMusicActive(!!e);
   } catch (e) {}
+  try {
+    updateMusicAmbientUI();
+  } catch (e) {}
+  try {
+    notifyNativeMusicMeta();
+  } catch (e) {}
 }
 function syncNativeMusicState() {
   let e = !!music.playing;
@@ -6734,6 +6748,106 @@ function directMediaThumb() {
     return "icon-192.png";
   }
 }
+/* Static blurred artwork background. No BotGuard, no proxy, no stream change:
+   we only reuse the cover art already shown in the queue / MediaSession. */
+function setMusicArtwork(e) {
+  const t = String(e || directMediaThumb() || "");
+  [dcMusicAmbientImg, dcMusicArtBlur, dcMusicPillArt].forEach((a) => {
+    if (!a) return;
+    try {
+      if (a.getAttribute("src") !== t) a.src = t;
+    } catch (e) {}
+  });
+}
+function musicAmbientIsActive() {
+  let e = !!music.playing;
+  try {
+    e = e || !!radioState.playing;
+  } catch (e) {}
+  try {
+    if (currentCall || document.body.classList.contains("dc-incoming")) e = !1;
+  } catch (e) {}
+  return e;
+}
+function updateMusicAmbientUI() {
+  const e = musicAmbientIsActive();
+  try {
+    dcMusicAmbient && dcMusicAmbient.classList.toggle("dc-ambient-on", e);
+  } catch (e) {}
+  let t = "",
+    a = !0;
+  try {
+    t = String(currentMusicItem()?.title || "");
+  } catch (e) {}
+  if (!t)
+    try {
+      t = String(radioState.station?.name || "Music chal raha hai");
+    } catch (e) {}
+  if (!t) t = "Music chal raha hai";
+  try {
+    dcMusicPillTitle && (dcMusicPillTitle.innerText = t);
+    dcMusicPillIcon &&
+      (dcMusicPillIcon.className = e
+        ? "fa-solid fa-pause text-xs"
+        : "fa-solid fa-play text-xs");
+  } catch (e) {}
+  try {
+    if (
+      musicRoom &&
+      musicRoom.style.display === "flex" &&
+      !musicRoom.classList.contains("music-room-minimized")
+    )
+      a = !1;
+  } catch (e) {}
+  try {
+    if (document.querySelector("#musicDirectFrame.dc-mini")) a = !1;
+  } catch (e) {}
+  try {
+    dcMusicPill && dcMusicPill.classList.toggle("dc-pill-hidden", !e || !a);
+  } catch (e) {}
+}
+function notifyNativeMusicMeta() {
+  try {
+    const t = window.DuoCallNative;
+    if (!t || "function" != typeof t.setMusicMeta) return;
+    let e = "";
+    try {
+      e = String(currentMusicItem()?.title || "");
+    } catch (e) {}
+    if (!e)
+      try {
+        e = String(radioState.station?.name || "DuoCall music");
+      } catch (e) {}
+    let a = String(currentMusicItem()?.channel || "DuoCall Listen Together");
+    if (!currentMusicItem())
+      try {
+        radioState.station && (a = "DuoCall Radio");
+      } catch (e) {}
+    let i = "";
+    try {
+      i = String(currentMusicItem()?.thumb || directMediaThumb());
+    } catch (e) {}
+    t.setMusicMeta(e || "DuoCall music", a, i);
+  } catch (e) {}
+}
+try {
+  dcMusicPillBody &&
+    dcMusicPillBody.addEventListener("click", (ev) => {
+      try {
+        ev.stopPropagation();
+        if (!musicAmbientIsActive()) return;
+        if (radioState.playing) return void radioToggle();
+        toggleMusicPlayback();
+      } catch (e) {}
+    });
+  dcMusicPill &&
+    dcMusicPill.addEventListener("click", (e) => {
+      if (e.target && e.target.closest && e.target.closest(".dc-pill-toggle")) return;
+      try {
+        openMusicRoom && openMusicRoom().catch(() => {});
+      } catch (e) {}
+    });
+} catch (e) {}
 function directMediaTitleFromUrl(e) {
   try {
     const t = new URL(String(e || "").trim());
@@ -7813,6 +7927,9 @@ function updateMusicNowPlaying() {
       void musicPlayerPlaceholder.classList.remove("hidden")
     );
   musicNowTitle.innerText = e.title;
+  try {
+    setMusicArtwork(e.thumb);
+  } catch (e) {}
   const t =
     music.queue.length > 1 ? ` • ${music.index + 1}/${music.queue.length}` : "";
   ((musicNowMeta.innerText = `${musicAddedByLabel(e)} ne add kiya${t}`),
@@ -10752,7 +10869,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=115")
+          .register("./sw.js?v=116")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
@@ -11081,6 +11198,7 @@ async function radioPlayStation(e, t) {
   i.volume = Math.min(1, Math.max(0, (Number(n && n.value) || 70) / 100));
   try {
     (await i.play(),
+      setMusicArtwork(directMediaThumb()),
       notifyNativeMusicState(!0),
       (radioWantPlay = !1),
       radioHideBanner(),

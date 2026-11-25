@@ -264,6 +264,126 @@
       opacity: 0;
       pointer-events: none;
     }
+
+    /* ===== Ambient artwork =====
+       A pre-blurred <img>, never backdrop-filter: WebView disables backdrop
+       blur and re-rasterises it on every scroll frame. The image is static,
+       composited once, and sits behind the player so the screen keeps the
+       same look as a background music player without touching the stream. */
+    #dcMusicAmbient {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      background: #0b141a;
+    }
+    #dcMusicAmbient.dc-ambient-on { opacity: 1; }
+    #dcMusicAmbient img {
+      position: absolute;
+      inset: -12%;
+      width: 124%;
+      height: 124%;
+      object-fit: cover;
+      filter: blur(38px) saturate(1.35);
+      opacity: 0.55;
+      transform: translateZ(0);
+      will-change: transform;
+    }
+    #dcMusicAmbient::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(11,20,26,0.55), rgba(11,20,26,0.82));
+    }
+    #musicRoom > header,
+    #musicRoom > #musicPip,
+    #musicRoom > .shrink-0,
+    #musicRoom > #musicScroller { position: relative; z-index: 1; }
+    #musicDirectArt .dc-art-blur {
+      position: absolute;
+      inset: -10%;
+      width: 120%;
+      height: 120%;
+      object-fit: cover;
+      filter: blur(24px) saturate(1.3);
+      opacity: 0.5;
+      transform: translateZ(0);
+    }
+    #musicDirectArt > *:not(.dc-art-blur) { position: relative; z-index: 1; }
+
+    /* Collapsed now-playing pill: blurred artwork stays visible after backing
+       out of the music room, like a real music app's mini player. */
+    #dcMusicPill {
+      position: fixed;
+      right: 12px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 82px);
+      z-index: 58;
+      width: min(56vw, 250px);
+      height: 58px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(0,168,132,0.75);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+      background: #0b141a;
+      color: #fff;
+    }
+    #dcMusicPill.dc-pill-hidden { display: none !important; }
+    #dcMusicPill img.dc-pill-art {
+      position: absolute;
+      inset: -14%;
+      width: 128%;
+      height: 128%;
+      object-fit: cover;
+      filter: blur(16px) saturate(1.3);
+      opacity: 0.7;
+      transform: translateZ(0);
+    }
+    #dcMusicPill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(7,12,16,0.45);
+    }
+    #dcMusicPill .dc-pill-body {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 9px;
+      cursor: pointer;
+    }
+    #dcMusicPill .dc-pill-title {
+      flex: 1;
+      min-width: 0;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #dcMusicPill .dc-pill-toggle {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(0,0,0,0.35);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    html.dc-pip #dcMusicAmbient,
+    html.dc-pip #dcMusicPill { display: none !important; }
+    html.dc-lite #dcMusicAmbient,
+    html.dc-lite #dcMusicPill img.dc-pill-art,
+    html.dc-lite #musicDirectArt .dc-art-blur { display: none !important; }
+    html.dc-lite #dcMusicAmbient.dc-ambient-on { background: rgba(11,20,26,0.94); }
     #musicPlayerFrame {
       display: block;
       width: 100%;
@@ -1590,6 +1710,7 @@
 
   <!-- LISTEN TOGETHER (synced YouTube player + shared queue) -->
   <div id="musicRoom" class="fixed inset-0 z-[47] bg-[#0b141a] flex-col hidden" style="display:none">
+    <div id="dcMusicAmbient" aria-hidden="true"><img id="dcMusicAmbientImg" src="" alt=""></div>
     <header class="w-full px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21]">
       <div class="flex items-center gap-2 min-w-0">
         <button id="closeMusicBtn" class="p-2 -ml-2 text-gray-300 hover:text-white active:scale-90 transition" title="Minimize">
@@ -1629,6 +1750,7 @@
           <div id="musicDirectFrame" class="hidden absolute inset-0 bg-black">
             <video id="musicDirectVideo" playsinline preload="auto" class="w-full h-full object-contain bg-black"></video>
             <div id="musicDirectArt" class="hidden absolute inset-0 flex-col items-center justify-center gap-3 bg-gradient-to-br from-emerald-950 via-black to-black">
+              <img id="musicDirectArtBlur" class="dc-art-blur" src="" alt="" aria-hidden="true">
               <i id="musicDirectIcon" class="fa-solid fa-music text-5xl text-emerald-400"></i>
               <p id="musicDirectLabel" class="text-[11px] text-gray-500">Direct audio</p>
             </div>
@@ -1830,11 +1952,20 @@
   </script>
 
   <!-- Frame-time readout, enabled from Settings → Show FPS -->
+  <div id="dcMusicPill" class="dc-pill-hidden" aria-label="Ab chal raha music">
+    <img id="dcMusicPillArt" class="dc-pill-art" src="" alt="" aria-hidden="true">
+    <div id="dcMusicPillBody" class="dc-pill-body">
+      <i class="fa-solid fa-compact-disc text-emerald-300 text-sm"></i>
+      <span id="dcMusicPillTitle" class="dc-pill-title">Music chal raha hai</span>
+      <button id="dcMusicPillToggle" type="button" class="dc-pill-toggle" aria-label="Play/Pause"><i id="dcMusicPillIcon" class="fa-solid fa-pause text-xs"></i></button>
+    </div>
+  </div>
+
   <div id="dcFps" class="hidden fixed top-2 right-2 z-[80] px-2 py-1 rounded-lg bg-black/85 border border-white/15 text-[10px] font-mono text-emerald-300 leading-tight pointer-events-none"></div>
 
   <!-- SCRIPT LOGIC -->
   <script src="permissions.js?v=1" defer></script>
-  <script src="app.js?v=113" defer></script>
+  <script src="app.js?v=114" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
 </body>

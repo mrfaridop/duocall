@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v163-cancel-priority';
+const CACHE_NAME = 'duocall-v164-ambient-art';
 const CORE_ASSETS = [
   './',
   './index.html',

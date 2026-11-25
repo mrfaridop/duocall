@@ -24,6 +24,7 @@ The web app talks to the native side through `window.DuoCallNative`:
   call topic (derived from room key + role). Called on load and after role/room
   changes.
 - `setMusicActive(bool)` – true when YouTube/radio starts, false on pause/stop/end.
+- `setMusicMeta(title, artist, artworkUrl)` – updates the media notification text only; never touches playback or the stream.
   Starts/stops `MusicService` (mediaPlayback + partial wake lock). On Android 12+
   this is called from a user play action while the app is visible.
 

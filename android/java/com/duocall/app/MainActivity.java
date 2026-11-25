@@ -1362,6 +1362,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setMusicMeta(final String title, final String artist, final String artworkUrl) {
+            Handler h = new Handler(Looper.getMainLooper());
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        MusicService.updateMeta(MainActivity.this, title, artist);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
         public String listAudioDevices() {
             JSONArray arr = new JSONArray();
             if (audioManager == null) {
