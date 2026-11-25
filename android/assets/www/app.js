@@ -3939,17 +3939,21 @@ async function acceptIncomingCall() {
     closeIncomingNotification(),
     hideIncomingUi(),
     (callStateLabel.innerText = "Connecting..."));
-  // Incoming modal hid the call screen behind it — bring it back on accept.
-  try { showActiveCall(); } catch (err) {}
-  // Force an explicit repaint so WebView doesn't keep the pre-call frame
-  // (a known cause of the white screen after accepting from background).
-  try {
-    window.scrollTo(0, 0);
-    document.body.style.transform = "translateZ(0)";
-    void document.body.offsetHeight;
-    document.body.style.transform = "";
-    document.getElementById("incomingCallModal")?.style.setProperty("display", "none", "important");
-  } catch (e) {}
+  // Modal is already hidden by hideIncomingUi(). Show the call screen on the
+  // NEXT animation frame so WebView never composites both (or neither) at once.
+  const revealCallScreen = () => {
+    try {
+      const call = document.getElementById("callView");
+      if (call) call.style.setProperty("display", "flex", "important");
+      window.scrollTo(0, 0);
+      document.body.style.transform = "translateZ(0)";
+      void document.body.offsetHeight;
+      document.body.style.transform = "";
+    } catch (e) {}
+  };
+  if (window.requestAnimationFrame)
+    requestAnimationFrame(() => requestAnimationFrame(revealCallScreen));
+  else revealCallScreen();
   try {
     const e = currentCall,
       t = e.metadata?.hasVideo || !1;
@@ -5161,12 +5165,15 @@ function declineIncomingCall(e = "Call declined", t = !0) {
     (currentCall = null),
     (callConnected = !1),
     (activeCallId = null),
+    setCallPhase("ended"),
     notifyNativeCallState(!1),
     a)
   )
     try {
       a.close();
     } catch (e) {}
+  // Restore the Calls tab so no blank screen is left behind after decline.
+  try { switchWaTab("calls"); } catch (e) {}
   (updateVideoOverlay(), (callStateLabel.innerText = e), showToast(e));
 }
 function startTimer(e = !0) {
@@ -5859,19 +5866,18 @@ function showIncomingUi() {
     }
   } catch (e) {}
 }
-/* Hide the incoming screen, clear inline styles, and restore the call screen. */
+/* Single responsibility: ONLY hide the incoming modal. Restoring the call
+ * screen is the caller's job (incoming -> accept/end flow), so this function
+ * never touches callView — that conflict was causing the white screen. */
 function hideIncomingUi() {
   try {
     const modal = document.getElementById("incomingCallModal");
     if (!modal) return;
     modal.classList.add("hidden");
-    modal.style.removeProperty("display");
+    modal.style.setProperty("display", "none", "important");
     modal.style.removeProperty("visibility");
     modal.style.removeProperty("opacity");
     modal.setAttribute("aria-hidden", "true");
-    // If a call is actually active, make sure its screen is visible again.
-    const call = document.getElementById("callView");
-    if (call && currentCall) call.style.setProperty("display", "flex", "important");
   } catch (e) {}
 }
 function showActiveCall(hideCallView) {
@@ -12224,6 +12230,9 @@ window.DuoCallResume = function () {
     // A backgrounded call screen can leave wa-in-call / nav hidden behind.
     // If no call is actually active, restore the normal tab UI.
     var active = !!(ac && !ac.classList.contains("hidden")) || document.body.classList.contains("wa-in-call");
+    // During a real call (incoming/connecting/connected/reconnecting) never
+    // hide the call screen on resume — that left the app blank/white.
+    if (callPhase !== "idle" && callPhase !== "ended") return !0;
     if (!active && call && "flex" === call.style.display) {
       // Call screen was showing but no call is active -> restore Calls tab.
       backFromCallScreen();

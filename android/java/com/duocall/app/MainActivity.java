@@ -507,7 +507,10 @@ public class MainActivity extends Activity {
         // its layer so the whole page composites again.
         if (webView != null) {
             try { webView.onResume(); } catch (Throwable ignored) {}
-            webView.post(() -> {
+            // Delay 2-3 frames so the WebView has actually resumed drawing
+            // before we force a redraw — an immediate invalidate can keep the
+            // stale blank frame (white screen) after accepting from background.
+            webView.postDelayed(() -> {
                 try {
                     webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
                     webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
@@ -521,14 +524,16 @@ public class MainActivity extends Activity {
                                 + "void b.offsetHeight;b.style.transform='';}"
                                 + "return '1';}catch(e){return '0';}})()",
                         null);
-            });
+            }, 50);
             // Let the web app clear any stale call-only state (hidden nav,
             // wa-in-call flag) and re-render the current tab on resume.
-            try {
-                webView.evaluateJavascript(
-                        "(function(){try{return !!(window.DuoCallResume && window.DuoCallResume());}catch(e){return false;}})()",
-                        null);
-            } catch (Throwable ignored) {}
+            webView.postDelayed(() -> {
+                try {
+                    webView.evaluateJavascript(
+                            "(function(){try{return !!(window.DuoCallResume && window.DuoCallResume());}catch(e){return false;}})()",
+                            null);
+                } catch (Throwable ignored) {}
+            }, 80);
         }
     }
 
