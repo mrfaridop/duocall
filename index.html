@@ -873,6 +873,37 @@
         <span class="text-xs text-gray-400 font-medium">Cancel</span>
       </div>
 
+      <!-- More call options — extra features tucked away WhatsApp-style -->
+      <div id="callMorePanel" class="hidden w-full py-4 px-3 rounded-3xl bg-[#202c33]/95 backdrop-blur-md border border-white/5 shadow-2xl">
+        <div class="grid grid-cols-4 gap-y-4 gap-x-2">
+          <div class="wa-call-btn">
+            <button id="btnFlipCam" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Flip camera">
+              <i class="fa-solid fa-camera-rotate"></i>
+            </button>
+            <span>Flip</span>
+          </div>
+          <div class="wa-call-btn">
+            <button id="btnOpenEffects" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Filters &amp; Voice">
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+            </button>
+            <span>Effects</span>
+          </div>
+          <div class="wa-call-btn">
+            <button id="btnSnapshot" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Snapshot">
+              <i class="fa-solid fa-camera"></i>
+            </button>
+            <span>Capture</span>
+          </div>
+          <div class="wa-call-btn">
+            <button id="musicCallBtn" class="relative w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Listen Together">
+              <i class="fa-solid fa-music"></i>
+              <span id="musicCallBadge" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse border border-[#202c33]"></span>
+            </button>
+            <span>Music</span>
+          </div>
+        </div>
+      </div>
+
       <!-- Active In-Call Controls (WhatsApp style floating toolbar) -->
       <div id="activeControls" class="w-full py-4 px-2 rounded-3xl bg-[#202c33]/90 backdrop-blur-md border border-white/5 flex items-center justify-around shadow-2xl hidden">
         
@@ -892,11 +923,6 @@
           <span>Video</span>
         </div>
 
-        <!-- Flip Camera Button (Mobile) -->
-        <button id="btnFlipCam" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
-          <i class="fa-solid fa-camera-rotate"></i>
-        </button>
-
         <!-- Speaker Toggle (label) -->
         <div class="wa-call-btn">
           <button id="btnToggleSpeaker" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Speaker">
@@ -905,21 +931,13 @@
           <span>Speaker</span>
         </div>
 
-        <!-- Snapchat-style Effects -->
-        <button id="btnOpenEffects" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Filters & Voice">
-          <i class="fa-solid fa-wand-magic-sparkles"></i>
-        </button>
-
-        <!-- Snapshot / Capture -->
-        <button id="btnSnapshot" class="w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Snapshot">
-          <i class="fa-solid fa-camera"></i>
-        </button>
-
-        <!-- Listen Together (synced YouTube music) -->
-        <button id="musicCallBtn" class="relative w-9 h-9 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Listen Together">
-          <i class="fa-solid fa-music"></i>
-          <span id="musicCallBadge" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse border border-[#202c33]"></span>
-        </button>
+        <!-- More: flip camera / effects / snapshot / music live in its sheet -->
+        <div class="wa-call-btn">
+          <button id="btnCallMore" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="More call options">
+            <i class="fa-solid fa-ellipsis" id="callMoreIcon"></i>
+          </button>
+          <span>More</span>
+        </div>
 
         <!-- End Call Button (label) -->
         <div class="wa-call-btn">

@@ -5133,6 +5133,7 @@ function endCall(e = !1, t = "", a = {}) {
     updateCallPips();
   } catch (e) {}
   (hideIncomingUi(),
+    closeCallMore(),
     dialControls.classList.remove("hidden"),
     cancelControls.classList.add("hidden"),
     cancelControls.classList.remove("flex"),
@@ -5162,6 +5163,7 @@ function declineIncomingCall(e = "Call declined", t = !0) {
     stopCallStability(),
     closeIncomingNotification(),
     hideIncomingUi(),
+    closeCallMore(),
     pulseEffect.classList.remove("voice-pulse"),
     (currentCall = null),
     (callConnected = !1),
@@ -5922,7 +5924,19 @@ function showActiveCall(hideCallView) {
 }
 /* Step back from the call screen to the Calls tab. The WebRTC call (if any)
  * keeps running — we only hide the full-screen call UI and restore the tab. */
+/* WhatsApp-style call UI: close the "More" sheet whenever the call UI goes
+ * away, so it never floats above the Calls tab. */
+function closeCallMore() {
+  try {
+    const p = document.getElementById("callMorePanel");
+    if (p) p.classList.add("hidden");
+    const ic = document.getElementById("callMoreIcon");
+    if (ic) ic.className = "fa-solid fa-ellipsis";
+  } catch (e) {}
+}
+window.DuoCallCloseCallMore = closeCallMore;
 function backFromCallScreen() {
+  closeCallMore();
   var call = document.getElementById("callView"),
     calls = document.getElementById("waCalls"),
     nav = document.getElementById("waNav");
@@ -10118,6 +10132,22 @@ function skipMusicSeconds(e) {
     declineIncomingCall("Call declined"),
   ),
   btnEndCall.addEventListener("click", () => endCall(!1)),
+  // More sheet toggle — extra tools stay out of the primary call toolbar.
+  (() => {
+    const panel = document.getElementById("callMorePanel"),
+      more = document.getElementById("btnCallMore"),
+      icon = document.getElementById("callMoreIcon");
+    more &&
+      more.addEventListener("click", () => {
+        if (!panel) return;
+        const opening = panel.classList.contains("hidden");
+        panel.classList.toggle("hidden", !opening);
+        if (icon)
+          icon.className = opening
+            ? "fa-solid fa-ellipsis-vertical"
+            : "fa-solid fa-ellipsis";
+      });
+  })(),
   btnCancelCall.addEventListener("click", cancelOutgoingCall),
   btnToggleMic.addEventListener("click", toggleMic),
   btnToggleCam.addEventListener("click", toggleAudioOnly),
