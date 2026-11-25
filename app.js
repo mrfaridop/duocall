@@ -2003,7 +2003,7 @@ function initPeer() {
           (chatModal.style.display = "none"),
           emojiPanel.classList.add("hidden"),
           (() => { try { showActiveCall(!0); } catch (err) {} })(),
-          incomingCallModal.classList.remove("hidden"),
+          showIncomingUi(),
           (callStateLabel.innerText = "Incoming call..."),
           playRingtone(),
           showIncomingNotification(),
@@ -3898,7 +3898,7 @@ async function acceptIncomingCall() {
     return (
       stopRingtone(),
       closeIncomingNotification(),
-      incomingCallModal.classList.add("hidden"),
+      hideIncomingUi(),
       void (callStateLabel.innerText = "Ready to call")
     );
   (closeCameraTest(),
@@ -3906,7 +3906,7 @@ async function acceptIncomingCall() {
     cancelReconnect(),
     stopRingtone(),
     closeIncomingNotification(),
-    incomingCallModal.classList.add("hidden"),
+    hideIncomingUi(),
     (callStateLabel.innerText = "Connecting..."));
   // Incoming modal hid the call screen behind it — bring it back on accept.
   try { showActiveCall(); } catch (err) {}
@@ -4430,7 +4430,7 @@ function closeCallForReconnect() {
   ((remoteVideo.srcObject = null),
     remoteVideo.classList.add("hidden"),
     updateVideoOverlay(),
-    incomingCallModal.classList.add("hidden"));
+    hideIncomingUi());
 }
 function finishReconnectSuccess() {
   (callHealthTimer && (clearTimeout(callHealthTimer), (callHealthTimer = null)),
@@ -4518,7 +4518,7 @@ async function acceptReconnectCall(e) {
         clearIncomingTimeout(),
         stopRingtone(),
         closeIncomingNotification(),
-        incomingCallModal.classList.add("hidden"),
+        hideIncomingUi(),
         (callStateLabel.innerText = "Reconnecting..."));
       let i = localStream;
       if (
@@ -5069,7 +5069,7 @@ function endCall(e = !1, t = "", a = {}) {
   try {
     updateCallPips();
   } catch (e) {}
-  (incomingCallModal.classList.add("hidden"),
+  (hideIncomingUi(),
     dialControls.classList.remove("hidden"),
     cancelControls.classList.add("hidden"),
     cancelControls.classList.remove("flex"),
@@ -5098,7 +5098,7 @@ function declineIncomingCall(e = "Call declined", t = !0) {
     stopRingtone(),
     stopCallStability(),
     closeIncomingNotification(),
-    incomingCallModal.classList.add("hidden"),
+    hideIncomingUi(),
     pulseEffect.classList.remove("voice-pulse"),
     (currentCall = null),
     (callConnected = !1),
@@ -5778,6 +5778,32 @@ function renderWaCalls() {
       startCall(b.getAttribute("data-waredial") === "video");
     });
   });
+}
+/* Force the incoming-call screen visible from any state. The modal can get
+ * stuck with an inline display:none (photo-viewer/other code) or a stale
+ * hidden class; clearing both guarantees the call UI appears instead of a
+ * blank white screen. */
+function showIncomingUi() {
+  try {
+    incomingCallModal.classList.remove("hidden");
+    incomingCallModal.style.setProperty("display", "flex", "important");
+    incomingCallModal.style.setProperty("visibility", "visible", "important");
+    incomingCallModal.style.setProperty("opacity", "1", "important");
+    incomingCallModal.setAttribute("aria-hidden", "false");
+    // Keep the dark call view hidden behind the incoming modal.
+    const call = document.getElementById("callView");
+    if (call) call.style.display = "none";
+  } catch (e) {}
+}
+/* Hide the incoming screen and clear the inline styles set by showIncomingUi. */
+function hideIncomingUi() {
+  try {
+    hideIncomingUi();
+    incomingCallModal.style.removeProperty("display");
+    incomingCallModal.style.removeProperty("visibility");
+    incomingCallModal.style.removeProperty("opacity");
+    incomingCallModal.setAttribute("aria-hidden", "true");
+  } catch (e) {}
 }
 function showActiveCall(hideCallView) {
   // A call takes over the UI — mark Calls as the active tab so that when it
@@ -10538,7 +10564,7 @@ function resumeAudioContexts() {
       : (closeCameraTest(),
         setupModal.classList.add("hidden"),
         (() => { try { showActiveCall(!0); } catch (err) {} })(),
-        incomingCallModal.classList.remove("hidden"),
+        showIncomingUi(),
         (callStateLabel.innerText = "Incoming call..."),
         playRingtone(),
         showIncomingNotification());

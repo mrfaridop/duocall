@@ -586,6 +586,15 @@
     #incomingCallModal h3 { color: #111b21 !important; }
     #incomingCallModal p,
     #incomingCallModal span { color: #54656f !important; }
+    /* Bulletproof visibility: when not hidden, force the call screen to show
+       (prevents a blank white screen from stale inline display:none). */
+    #incomingCallModal:not(.hidden) {
+      display: flex !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
+    }
+    #incomingCallModal.hidden { display: none !important; }
     /* Music room — light */
     #musicRoom { background: #f0f2f5 !important; color: #111b21 !important; }
     #musicRoom header { background: #f0f2f5 !important; border-bottom-color: #e9edef !important; }
