@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v155-cleanincoming';
+const CACHE_NAME = 'duocall-v156-structural';
 const CORE_ASSETS = [
   './',
   './index.html',

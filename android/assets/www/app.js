@@ -5852,11 +5852,10 @@ function renderWaCalls() {
 function showIncomingUi() {
   try {
     const modal = document.getElementById("incomingCallModal");
-    // ROOT CAUSE FIX: #incomingCallModal is INSIDE #callView. Hiding callView
-    // (old "force-hide" patches) hid the incoming modal too -> white screen.
-    // callView MUST be visible for the modal to render, so force it back.
+    // Modal is now a TOP-LEVEL body child (moved out of #callView), so hiding
+    // callView is safe — it gives one clean incoming screen with no overlap.
     const call = document.getElementById("callView");
-    if (call) call.style.setProperty("display", "flex", "important");
+    if (call) call.style.setProperty("display", "none", "important");
     document.body.classList.add("dc-incoming");
     if (modal) {
       modal.classList.remove("hidden");

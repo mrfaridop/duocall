@@ -595,13 +595,10 @@
       opacity: 1 !important;
       background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
     }
-    /* IMPORTANT: incomingCallModal lives INSIDE #callView — never hide
-       callView during an incoming call or the modal disappears too.
-       Instead hide only its SIBLINGS so its back-arrow / "Friend / Incoming
-       call..." / Voice-Video buttons stop overlapping the incoming screen. */
-    body.dc-incoming #callView > :not(#incomingCallModal) {
-      display: none !important;
-    }
+    /* incomingCallModal is now a TOP-LEVEL body child (moved out of #callView).
+       Hiding callView on incoming is therefore safe and gives ONE clean screen
+       — no back-arrow / duplicate text / Voice-Video button overlap. */
+    body.dc-incoming #callView { display: none !important; }
     #incomingCallModal.hidden { display: none !important; }
     /* Music room — light */
     #musicRoom { background: #f0f2f5 !important; color: #111b21 !important; }
@@ -850,42 +847,6 @@
       Notification text
     </div>
 
-    <!-- INCOMING CALL MODAL OVERLAY -->
-    <div id="incomingCallModal" class="fixed inset-0 bg-[#0b141a]/95 backdrop-blur-md z-[75] flex flex-col justify-between items-center py-14 px-6 hidden">
-      <div class="text-center mt-6">
-        <h3 id="incomingCallerName" class="text-3xl font-bold text-white mt-2">Friend</h3>
-      </div>
-
-      <div class="relative w-32 h-32 rounded-full voice-pulse flex items-center justify-center bg-emerald-500/20">
-        <div class="w-24 h-24 rounded-full bg-emerald-600 flex items-center justify-center text-white text-3xl font-bold">
-          <i class="fa-solid fa-phone"></i>
-        </div>
-      </div>
-
-      <!-- Swipe hint (swipe up = accept, down = decline) -->
-      <div id="swipeHint" class="flex flex-col items-center gap-1 text-center select-none touch-none">
-        <i class="fa-solid fa-chevron-up text-emerald-400 text-lg animate-bounce"></i>
-        <span class="text-[11px] text-gray-400 font-medium">Swipe up to Accept · Swipe down to Decline</span>
-      </div>
-
-      <!-- Swipe / Accept Reject Action Buttons -->
-      <div class="w-full flex justify-around items-center max-w-xs mb-8">
-        <div class="flex flex-col items-center">
-          <button id="btnDeclineCall" class="w-16 h-16 rounded-full bg-red-600 text-white text-2xl flex items-center justify-center shadow-lg active:scale-90 transition shadow-red-900/40">
-            <i class="fa-solid fa-phone-slash"></i>
-          </button>
-          <span class="text-xs text-gray-400 mt-2 font-medium">Decline</span>
-        </div>
-
-        <div class="flex flex-col items-center">
-          <button id="btnAcceptCall" class="w-16 h-16 rounded-full bg-emerald-500 text-white text-2xl flex items-center justify-center shadow-lg active:scale-90 transition shadow-emerald-900/40 animate-bounce">
-            <i class="fa-solid fa-phone"></i>
-          </button>
-          <span class="text-xs text-gray-400 mt-2 font-medium">Accept</span>
-        </div>
-      </div>
-    </div>
-
     <!-- BOTTOM CALL CONTROL PANEL -->
     <div class="z-20 w-full flex flex-col items-center gap-4">
       
@@ -973,6 +934,43 @@
     </div>
   </main>
   </div><!-- /callView -->
+
+    <!-- INCOMING CALL MODAL OVERLAY -->
+    <div id="incomingCallModal" class="fixed inset-0 bg-[#0b141a]/95 backdrop-blur-md z-[75] flex flex-col justify-between items-center py-14 px-6 hidden">
+      <div class="text-center mt-6">
+        <h3 id="incomingCallerName" class="text-3xl font-bold text-white mt-2">Friend</h3>
+      </div>
+
+      <div class="relative w-32 h-32 rounded-full voice-pulse flex items-center justify-center bg-emerald-500/20">
+        <div class="w-24 h-24 rounded-full bg-emerald-600 flex items-center justify-center text-white text-3xl font-bold">
+          <i class="fa-solid fa-phone"></i>
+        </div>
+      </div>
+
+      <!-- Swipe hint (swipe up = accept, down = decline) -->
+      <div id="swipeHint" class="flex flex-col items-center gap-1 text-center select-none touch-none">
+        <i class="fa-solid fa-chevron-up text-emerald-400 text-lg animate-bounce"></i>
+        <span class="text-[11px] text-gray-400 font-medium">Swipe up to Accept · Swipe down to Decline</span>
+      </div>
+
+      <!-- Swipe / Accept Reject Action Buttons -->
+      <div class="w-full flex justify-around items-center max-w-xs mb-8">
+        <div class="flex flex-col items-center">
+          <button id="btnDeclineCall" class="w-16 h-16 rounded-full bg-red-600 text-white text-2xl flex items-center justify-center shadow-lg active:scale-90 transition shadow-red-900/40">
+            <i class="fa-solid fa-phone-slash"></i>
+          </button>
+          <span class="text-xs text-gray-400 mt-2 font-medium">Decline</span>
+        </div>
+
+        <div class="flex flex-col items-center">
+          <button id="btnAcceptCall" class="w-16 h-16 rounded-full bg-emerald-500 text-white text-2xl flex items-center justify-center shadow-lg active:scale-90 transition shadow-emerald-900/40 animate-bounce">
+            <i class="fa-solid fa-phone"></i>
+          </button>
+          <span class="text-xs text-gray-400 mt-2 font-medium">Accept</span>
+        </div>
+      </div>
+    </div>
+
 
   <!-- WHATSAPP-STYLE HOME (Chats list) -->
   <div id="waHome" class="wa-home w-full max-w-md">
