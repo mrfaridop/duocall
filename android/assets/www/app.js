@@ -188,6 +188,7 @@ const TYPING_THROTTLE_MS = 1400,
     buffering: !1,
     bgIntent: !1,
     bgResumeCount: 0,
+    bgPausedByBackground: !1,
     bgGuardTimer: null,
     localAdActive: !1,
     peerAdActive: !1,
@@ -8116,14 +8117,16 @@ function ensureDirectMediaElement() {
   });
   e.addEventListener("pause", () => {
     if (e._dcSuppressPause || e.ended) return;
-    if (document.hidden && music.bgIntent) {
+    if (dcMusicBackgrounded() && music.bgIntent) {
+      music.bgPausedByBackground = !0;
       setTimeout(() => {
         try {
-          document.hidden && music.bgIntent && e.paused && e.play();
+          dcMusicBackgrounded() && music.bgIntent && e.paused && e.play();
         } catch (e) {}
       }, 350);
       return;
     }
+    music.bgPausedByBackground = !1;
     ((music.playing = !1),
       (music.bgIntent = !1),
       (music.baseTime = Number(e.currentTime) || 0),
@@ -8427,11 +8430,26 @@ function onMusicPlayerReady() {
     setupMusicMediaSessionHandlers();
   } catch (e) {}
 }
+/* The APK floats the activity in Picture-in-Picture when Home is pressed while
+ * music plays. In PiP the WebView is technically visible, so document.hidden
+ * stays false — that made YouTube's pause event look like a deliberate user
+ * pause, stopping the service and leaving the song dead after returning.
+ * Treat both the real background and our PiP layout as "backgrounded".
+ */
+function dcMusicBackgrounded() {
+  try {
+    if (document.hidden || "hidden" === document.visibilityState) return !0;
+  } catch (e) {}
+  try {
+    if (document.documentElement.classList.contains("dc-pip")) return !0;
+  } catch (e) {}
+  return !1;
+}
 function ensureMusicBackgroundGuard() {
   if (music.bgGuardTimer) return;
   music.bgGuardTimer = setInterval(() => {
     try {
-      if (!document.hidden) return;
+      if (!dcMusicBackgrounded()) return;
       if (!music.bgIntent) {
         keepAliveAudio &&
           !keepAliveAudio.paused &&
@@ -8465,19 +8483,36 @@ function ensureMusicBackgroundGuard() {
 }
 function resumeMusicIfNeeded() {
   try {
-    if ("visible" !== document.visibilityState || !music.bgIntent) return;
+    const bgResume = !!music.bgPausedByBackground;
+    // On return from Home/PiP we must resume even if an earlier version (or a
+    // stray state event) already cleared bgIntent. Otherwise the song stayed
+    // paused forever after coming back.
+    if (!bgResume && (dcMusicBackgrounded() || !music.bgIntent)) return;
+    if (bgResume) {
+      music.bgPausedByBackground = !1;
+      music.bgIntent = !0;
+      music.playing = !0;
+      music.bgResumeCount = 0;
+    }
     const e = currentMusicItem();
     if (isDirectMusicItem(e)) {
       notifyNativeMusicState(!0);
       music.directEl && music.directEl.paused && playDirectMedia();
       return;
     }
-    music.playerReady &&
-      music.player &&
-      [2, 5].includes(music.player.getPlayerState()) &&
-      (notifyNativeMusicState(!0), music.player.playVideo());
+    if (music.playerReady && music.player) {
+      const t = music.player.getPlayerState();
+      (bgResume || [2, 5].includes(t)) &&
+        (notifyNativeMusicState(!0), music.player.playVideo());
+    }
   } catch (e) {}
 }
+window.DuoCallResumeMusic = function () {
+  try {
+    resumeMusicIfNeeded();
+  } catch (e) {}
+  return !0;
+};
 function onMusicStateChange(e) {
   if (isDirectMusicItem(currentMusicItem())) return;
   const t = e && e.data;
@@ -8500,22 +8535,40 @@ function onMusicStateChange(e) {
       requestMusicWakeLock(),
       notifyNativeMusicState(!0));
   } else if (2 === t) {
-    if (document.hidden && music.bgIntent && music.bgResumeCount < 40) {
+    // YouTube pauses its iframe when the Activity enters PiP (document.hidden
+    // is FALSE there). Never treat that as a user pause: keep the background
+    // intent + foreground service alive and retry until we are back.
+    if (dcMusicBackgrounded() && music.bgIntent) {
+      music.bgPausedByBackground = !0;
+      // No retry cap: the old 40-retry limit expired after roughly a minute
+      // with the screen off, after which the song stayed dead until manually
+      // restarted. Keep trying for as long as we are backgrounded/PiP.
       music.bgResumeCount++;
       setTimeout(
         () => {
           try {
-            document.hidden &&
+            if (!dcMusicBackgrounded()) {
+              // We came back while the retry was pending — resume now.
+              music.bgPausedByBackground = !1;
+              music.bgIntent = !0;
+              music.player &&
+                "function" == typeof music.player.playVideo &&
+                music.player.playVideo();
+            } else if (
               music.bgIntent &&
               music.player &&
-              "function" == typeof music.player.playVideo &&
+              "function" == typeof music.player.playVideo
+            ) {
               music.player.playVideo();
+            }
           } catch (e) {}
         },
-        Math.min(2500, 200 * music.bgResumeCount),
+        Math.min(3000, 500 * music.bgResumeCount),
       );
+      // Keep music.playing / bgIntent / the native service ON while hidden.
       return;
     }
+    music.bgPausedByBackground = !1;
     ((music.bgIntent = !1), (music.playing = !1));
     try {
       music.baseTime = music.player.getCurrentTime() || music.baseTime;
@@ -10623,6 +10676,13 @@ function resumeAudioContexts() {
         requestMusicWakeLock(),
       resumeMusicIfNeeded());
   }),
+  window.addEventListener("duocall-pip", (e) => {
+    try {
+      const on =
+        e && e.detail && "on" in e.detail ? e.detail.on : e && e.dcPipOn;
+      if (on === !1) setTimeout(() => resumeMusicIfNeeded(), 120);
+    } catch (err) {}
+  }),
   updateChatBadge(),
   setupSwipeAnswer(),
   updateEffectChips(),
@@ -10869,7 +10929,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=117")
+          .register("./sw.js?v=118")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
@@ -12409,6 +12469,11 @@ window.DuoCallResume = function () {
     // During a real call (incoming/connecting/connected/reconnecting) never
     // hide the call screen on resume — that left the app blank/white.
     if (callPhase !== "idle" && callPhase !== "ended") return !0;
+    // Screen-off / PiP can pause the YouTube iframe while the Java service
+    // stays alive. Resume it as soon as the app comes back.
+    try {
+      resumeMusicIfNeeded();
+    } catch (e) {}
     if (!active && call && "flex" === call.style.display) {
       // Call screen was showing but no call is active -> restore Calls tab.
       backFromCallScreen();

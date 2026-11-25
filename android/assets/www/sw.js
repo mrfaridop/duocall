@@ -1,15 +1,15 @@
-const CACHE_NAME = 'duocall-v165-ambient-lite';
+const CACHE_NAME = 'duocall-v166-screenoff-resume';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=100',
+  './app.js?v=116',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
-  './pip-mode.js?v=2',
+  './pip-mode.js?v=3',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
