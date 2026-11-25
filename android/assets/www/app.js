@@ -5798,7 +5798,7 @@ function showIncomingUi() {
 /* Hide the incoming screen and clear the inline styles set by showIncomingUi. */
 function hideIncomingUi() {
   try {
-    hideIncomingUi();
+    incomingCallModal.classList.add("hidden");
     incomingCallModal.style.removeProperty("display");
     incomingCallModal.style.removeProperty("visibility");
     incomingCallModal.style.removeProperty("opacity");
