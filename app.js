@@ -10671,6 +10671,32 @@ function resumeAudioContexts() {
       else showToast("APK me ye button nahi — browser se test karo");
     }),
 
+  // Android 14+ full-screen incoming call permission (background calls).
+  (() => {
+    const row = document.getElementById("moreFullScreen"),
+      label = document.getElementById("fullScreenStatus");
+    const refresh = () => {
+      const duo = window.DuoCallNative;
+      const allowed =
+        !duo || typeof duo.fullScreenIntentAllowed !== "function"
+          ? !0
+          : !!duo.fullScreenIntentAllowed();
+      if (label)
+        label.textContent = allowed
+          ? "Full-screen calls: On"
+          : "Full-screen calls: Tap to allow";
+    };
+    window.DuoCallRefreshFullScreenStatus = refresh;
+    refresh();
+    row &&
+      row.addEventListener("click", () => {
+        const duo = window.DuoCallNative;
+        if (duo && typeof duo.openFullScreenIntentSettings === "function")
+          duo.openFullScreenIntentSettings();
+        else showToast("Full-screen calls need the Android app");
+      });
+  })(),
+
   window.addEventListener("load", () => {
     (checkUrlParams(),
       refreshPairUI(),
@@ -12245,6 +12271,9 @@ window.DuoCallResume = function () {
     if (waTab === "calls") renderWaCalls();
     else if (waTab === "chats") renderWaChatList();
     else if (waTab === "updates") renderWaUpdates();
+    try {
+      window.DuoCallRefreshFullScreenStatus && window.DuoCallRefreshFullScreenStatus();
+    } catch (e) {}
   } catch (e) {}
   return !0;
 };

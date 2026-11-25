@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.NotificationManager;
 import android.app.PictureInPictureParams;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothProfile;
@@ -468,6 +469,7 @@ public class MainActivity extends Activity {
 
         requestRuntimePermissions();
         maybeAskBackgroundPermissions();
+        maybeAskFullScreenIntentPermission();
 
         String loadUrl = APP_URL;
         String nativeUrl = getIntent().getStringExtra(EXTRA_NATIVE_URL);
@@ -621,6 +623,67 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleNativeAction(intent);
+    }
+
+    /**
+     * Android 14+ requires the user to grant USE_FULL_SCREEN_INTENT before an
+     * incoming call can take over the whole screen from the background.
+     * Manifest declaration alone is not enough — ask once and link to Settings.
+     */
+    private void maybeAskFullScreenIntentPermission() {
+        if (Build.VERSION.SDK_INT < 34) return;
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null || nm.canUseFullScreenIntent()) return;
+            final android.content.SharedPreferences prefs =
+                    getSharedPreferences("duocall_prefs", MODE_PRIVATE);
+            final String KEY = "duocall.fsi.prompt.v1";
+            if (prefs.getBoolean(KEY, false)) return;
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Full-screen incoming calls")
+                    .setMessage("Allow DuoCall to show calls full screen even when the app is in the background or the phone is locked?")
+                    .setPositiveButton("Open settings",
+                            new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface d, int w) {
+                                    prefs.edit().putBoolean(KEY, true).apply();
+                                    openFullScreenIntentSettings();
+                                }
+                            })
+                    .setNegativeButton("Later",
+                            new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface d, int w) {
+                                    prefs.edit().putBoolean(KEY, true).apply();
+                                }
+                            })
+                    .setCancelable(true)
+                    .show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Opens the Android 14+ full-screen-intent permission screen. */
+    private void openFullScreenIntentSettings() {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Intent i = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            Uri.parse("package:" + getPackageName()));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Throwable t) {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        });
     }
 
     private void requestRuntimePermissions() {
@@ -1662,6 +1725,24 @@ public class MainActivity extends Activity {
             } catch (Throwable t) {
                 return "unavailable";
             }
+        }
+
+        /** Android 14+ full-screen incoming-call permission state. */
+        @JavascriptInterface
+        public boolean fullScreenIntentAllowed() {
+            if (Build.VERSION.SDK_INT < 34) return true;
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                return nm != null && nm.canUseFullScreenIntent();
+            } catch (Throwable t) {
+                return true;
+            }
+        }
+
+        /** Opens Settings so the user can grant full-screen call permission. */
+        @JavascriptInterface
+        public void openFullScreenIntentSettings() {
+            MainActivity.this.openFullScreenIntentSettings();
         }
 
         /** Battery / OEM background-restriction diagnostics for call reliability. */

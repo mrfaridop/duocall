@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v156-structural';
+const CACHE_NAME = 'duocall-v156-fspermission';
 const CORE_ASSETS = [
   './',
   './index.html',
