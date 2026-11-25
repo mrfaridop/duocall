@@ -1659,6 +1659,29 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Battery / OEM background-restriction diagnostics for call reliability. */
+        @JavascriptInterface
+        public String batteryDiag() {
+            try {
+                int pct = DeviceStatus.batteryPct(MainActivity.this);
+                boolean charging = DeviceStatus.charging(MainActivity.this);
+                return "{\"battery%\": " + pct + ", \"charging\": " + charging
+                        + ", \"dozeWhitelist\": " + isIgnoringBatteryOptimizations()
+                        + ", \"fgService\": " + PresenceService.isRunning() + "}";
+            } catch (Throwable t) {
+                return "{\"error\": \"unavailable\"}";
+            }
+        }
+
+        private boolean isIgnoringBatteryOptimizations() {
+            try {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
         /** Last measured ring latency in ms, or -1 if none yet. */
         @JavascriptInterface
         public long getLastRingLatencyMs() {

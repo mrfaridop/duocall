@@ -40,6 +40,50 @@ let peer = null,
 const RECONNECT_MAX_ATTEMPTS = 8,
   RECONNECT_BACKOFF_BASE_MS = 1e3,
   RECONNECT_BACKOFF_MAX_MS = 15e3;
+/* ---- Calling reliability improvements (v1.4.69) ---- */
+var callPhase = "idle",              // idle | incoming | connecting | connected | reconnecting | ended
+  _acceptInProgress = !1,            // dedupe: only one accept/answer at a time
+  _callFailureEvents = [],           // recent ICE/permission/network failures for diagnostics
+  _turnRotated = !1;                 // true when backup TURN credentials were used
+/* Single source of truth for the current call UI/connection state. */
+function setCallPhase(e) {
+  callPhase = e;
+  try { document.body && document.body.setAttribute("data-call-phase", e); } catch (t) {}
+  try { debugLogPush("phase", e); } catch (t) {}
+}
+/* Record a failure reason (capped) — surfaces in debug report. */
+function logCallFailure(e, t) {
+  try {
+    _callFailureEvents.push({ t: new Date().toTimeString().slice(0, 8), kind: String(e || "unknown"), detail: String(t || "").slice(0, 240) });
+    _callFailureEvents.length > 12 && _callFailureEvents.shift();
+    debugLogPush("callfail", String(e) + ": " + String(t || ""));
+  } catch (x) {}
+}
+/* Backup TURN credentials (rotate if the primary Metered set expires).
+ * Override without a rebuild: localStorage 'duocall_turn_backup' = JSON
+ * { username, credential }. Primary creds stay default. */
+function getTurnServers() {
+  const primary = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:global.stun.twilio.com:3478" },
+    { urls: "turn:global.relay.metered.ca:80", username: "83df7bc53405c28f528cb157", credential: "CHGLEU5K1W5Qzl+8" },
+    { urls: "turn:global.relay.metered.ca:80?transport=tcp", username: "83df7bc53405c28f528cb157", credential: "CHGLEU5K1W5Qzl+8" },
+    { urls: "turn:global.relay.metered.ca:443", username: "83df7bc53405c28f528cb157", credential: "CHGLEU5K1W5Qzl+8" },
+    { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "83df7bc53405c28f528cb157", credential: "CHGLEU5K1W5Qzl+8" },
+  ];
+  try {
+    const b = JSON.parse(localStorage.getItem("duocall_turn_backup") || "null");
+    if (b && b.username && b.credential) {
+      _turnRotated = !0;
+      return primary.concat([
+        { urls: "turn:global.relay.metered.ca:80", username: b.username, credential: b.credential },
+        { urls: "turn:global.relay.metered.ca:443", username: b.username, credential: b.credential },
+        { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: b.username, credential: b.credential },
+      ]);
+    }
+  } catch (e) {}
+  return primary;
+}
 let callHealthTimer = null,
   lastCallId = null,
   lastCallEndedLocally = !1,
@@ -1806,27 +1850,9 @@ function initPeer() {
   const t = new Peer(e, {
     debug: 1,
     config: {
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:global.stun.twilio.com:3478" },
-        // TURN relay (Metered, free 500MB) — used ONLY as a fallback when a
-        // direct/STUN connection fails (CGNAT, symmetric NAT, strict firewall).
-        // WebRTC ICE prefers host + srflx candidates, so normal calls stay
-        // peer-to-peer and never touch the relay. Credentials baked from the
-        // free Metered dashboard (no card); traffic is DTLS-SRTP E2E encrypted.
-        { urls: "turn:global.relay.metered.ca:80",
-          username: "83df7bc53405c28f528cb157",
-          credential: "CHGLEU5K1W5Qzl+8" },
-        { urls: "turn:global.relay.metered.ca:80?transport=tcp",
-          username: "83df7bc53405c28f528cb157",
-          credential: "CHGLEU5K1W5Qzl+8" },
-        { urls: "turn:global.relay.metered.ca:443",
-          username: "83df7bc53405c28f528cb157",
-          credential: "CHGLEU5K1W5Qzl+8" },
-        { urls: "turns:global.relay.metered.ca:443?transport=tcp",
-          username: "83df7bc53405c28f528cb157",
-          credential: "CHGLEU5K1W5Qzl+8" },
-      ],
+      // STUN first (direct P2P); TURN fallback only when direct fails.
+      // Backup credentials can be rotated via localStorage without a rebuild.
+      iceServers: getTurnServers(),
     },
   });
   ((peer = t),
@@ -2004,6 +2030,7 @@ function initPeer() {
           emojiPanel.classList.add("hidden"),
           (() => { try { showActiveCall(!0); } catch (err) {} })(),
           showIncomingUi(),
+          setCallPhase("incoming"),
           (callStateLabel.innerText = "Incoming call..."),
           playRingtone(),
           showIncomingNotification(),
@@ -3728,6 +3755,7 @@ async function startCall(e = !1) {
   (closeCameraTest(),
     (isStartingCall = !0),
     (callCancelled = !1),
+    setCallPhase("connecting"),
     (callStateLabel.innerText = "Ringing..."),
     pulseEffect.classList.add("voice-pulse"),
     dialControls.classList.add("hidden"),
@@ -3894,6 +3922,8 @@ function applyLowLatencyReceiverTuning(e) {
   } catch (e) {}
 }
 async function acceptIncomingCall() {
+  // Dedupe: a double tap / swipe + click must not answer twice.
+  if (_acceptInProgress) return;
   if (!currentCall)
     return (
       stopRingtone(),
@@ -3901,6 +3931,7 @@ async function acceptIncomingCall() {
       hideIncomingUi(),
       void (callStateLabel.innerText = "Ready to call")
     );
+  _acceptInProgress = !0;
   (closeCameraTest(),
     clearIncomingTimeout(),
     cancelReconnect(),
@@ -3923,12 +3954,21 @@ async function acceptIncomingCall() {
     const e = currentCall,
       t = e.metadata?.hasVideo || !1;
     notifyNativeCallState(!0);
-    const a = await getMediaStream(t);
-    if (currentCall !== e) return void stopLocalMedia();
+    setCallPhase("connecting");
+    // Bound media acquisition so a slow permission prompt can't hang the
+    // accept flow past the caller's timeout. 12s is enough on slow devices.
+    const a = await Promise.race([
+      getMediaStream(t),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("MediaTimeout")), 12e3)),
+    ]);
+    if (currentCall !== e) { _acceptInProgress = !1; return void stopLocalMedia(); }
     (setupCallEvents(e, t, !1),
       e.answer(a, { sdpTransform: boostOpusBitrate }),
       attachCallHealth(e));
+    _acceptInProgress = !1;
   } catch (e) {
+    logCallFailure("accept", e && e.message ? e.message : e);
+    _acceptInProgress = !1;
     (console.error("Accept call failed:", e),
       endCall(!1, "Could not access microphone"));
   }
@@ -4242,7 +4282,10 @@ function attachCallHealth(e) {
 }
 function onCallHealthy(e) {
   currentCall === e &&
-    (callHealthTimer &&
+    (setCallPhase("connected"),
+    // Short confirmation buzz when the call actually connects.
+    (() => { try { navigator.vibrate && navigator.vibrate(60); } catch (t) {} })(),
+    callHealthTimer &&
       (clearTimeout(callHealthTimer), (callHealthTimer = null)),
     reconnectState && e._everConnected
       ? finishReconnectSuccess()
@@ -4250,7 +4293,9 @@ function onCallHealthy(e) {
 }
 function onCallNetworkTrouble(e) {
   currentCall === e &&
-    (navigator.onLine &&
+    (logCallFailure("connection", (e._lastIceState || "?") + "/" + (e._lastPcState || "?") + (navigator.onLine ? "" : " offline")),
+    setCallPhase("reconnecting"),
+    navigator.onLine &&
     "failed" !== e._lastIceState &&
     "failed" !== e._lastPcState
       ? (callHealthTimer && clearTimeout(callHealthTimer),
@@ -4278,6 +4323,7 @@ function handleCallDrop(e) {
 }
 function markCallUnstable() {
   if (!currentCall) return;
+  setCallPhase("reconnecting");
   if (reconnectState)
     return void (
       currentCall._isReconnect &&
@@ -4448,7 +4494,7 @@ function finishReconnectSuccess() {
       (reconnectState = null),
       showToast("Call reconnected")),
     currentCall &&
-      ((callConnected = !0), (callStateLabel.innerText = "Connected")));
+      ((callConnected = !0), (callStateLabel.innerText = "Connected"), setCallPhase("connected")));
 }
 function scheduleIncomingWait() {
   reconnectState &&
@@ -5032,6 +5078,9 @@ function startIncomingTimeout() {
     }, 45e3)));
 }
 function endCall(e = !1, t = "", a = {}) {
+  setCallPhase("ended");
+  _acceptInProgress = !1;
+  if (t) logCallFailure("end", t);
   notifyNativeCallState(!1);
   try {
     (chatPip && chatPip.classList.add("hidden"),
@@ -11689,7 +11738,11 @@ async function debugCollect() {
     generatedAt: new Date().toISOString(),
     app: {},
     peer: {},
-    call: {},
+    call: {
+      phase: callPhase,
+      failures: _callFailureEvents.slice(-8),
+      turnRotated: _turnRotated ? "yes" : "no",
+    },
     radio: {},
     music: {},
     device: {},
@@ -11764,6 +11817,11 @@ async function debugCollect() {
       language: t.language,
       touch: "ontouchstart" in window ? "yes" : "no",
     };
+  } catch (e) {}
+  try {
+    const n = window.DuoCallNative;
+    if (n && "function" == typeof n.batteryDiag)
+      e.device.battery = JSON.parse(n.batteryDiag() || "{}");
   } catch (e) {}
   try {
     if (currentCall && currentCall.peerConnection) {
