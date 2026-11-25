@@ -2028,7 +2028,7 @@ function initPeer() {
           closeCameraTest(),
           (chatModal.style.display = "none"),
           emojiPanel.classList.add("hidden"),
-          (() => { try { showActiveCall(!0); } catch (err) {} })(),
+          (() => { try { showActiveCall(); } catch (err) {} })(),
           showIncomingUi(),
           setCallPhase("incoming"),
           (callStateLabel.innerText = "Incoming call..."),
@@ -5852,8 +5852,11 @@ function renderWaCalls() {
 function showIncomingUi() {
   try {
     const modal = document.getElementById("incomingCallModal");
-    // ONLY toggle state classes — CSS (body.dc-incoming) decides visibility.
-    // No inline display styles: they were the source of stale WebView frames.
+    // ROOT CAUSE FIX: #incomingCallModal is INSIDE #callView. Hiding callView
+    // (old "force-hide" patches) hid the incoming modal too -> white screen.
+    // callView MUST be visible for the modal to render, so force it back.
+    const call = document.getElementById("callView");
+    if (call) call.style.setProperty("display", "flex", "important");
     document.body.classList.add("dc-incoming");
     if (modal) {
       modal.classList.remove("hidden");
@@ -5912,9 +5915,10 @@ function showActiveCall(hideCallView) {
   calls && calls.classList.add("hidden");
   updates && updates.classList.add("hidden");
   more && (more.style.display = "none");
-  // While the incoming modal is up, hide the callscreen behind it — otherwise
-  // both screens render on top of each other (overlapping buttons/text).
-  if (call) call.style.display = hideCallView ? "none" : "flex";
+  // NEVER hide callView here: the incoming modal is a CHILD of #callView,
+  // so hiding it would hide the modal too (white screen). The modal's opaque
+  // full-screen background already covers everything behind it.
+  if (call) call.style.display = "flex";
   nav && nav.classList.add("hidden");
 }
 /* Step back from the call screen to the Calls tab. The WebRTC call (if any)
@@ -10636,7 +10640,7 @@ function resumeAudioContexts() {
         )
       : (closeCameraTest(),
         setupModal.classList.add("hidden"),
-        (() => { try { showActiveCall(!0); } catch (err) {} })(),
+        (() => { try { showActiveCall(); } catch (err) {} })(),
         showIncomingUi(),
         (callStateLabel.innerText = "Incoming call..."),
         playRingtone(),

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v153-bodyclass';
+const CACHE_NAME = 'duocall-v154-nestedmodal';
 const CORE_ASSETS = [
   './',
   './index.html',

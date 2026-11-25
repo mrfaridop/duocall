@@ -595,7 +595,8 @@
       opacity: 1 !important;
       background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
     }
-    body.dc-incoming #callView { display: none !important; }
+    /* IMPORTANT: incomingCallModal lives INSIDE #callView — never hide
+       callView during an incoming call or the modal disappears too. */
     #incomingCallModal.hidden { display: none !important; }
     /* Music room — light */
     #musicRoom { background: #f0f2f5 !important; color: #111b21 !important; }
