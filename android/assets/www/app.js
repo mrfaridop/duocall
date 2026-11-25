@@ -10148,6 +10148,16 @@ function skipMusicSeconds(e) {
             : "fa-solid fa-ellipsis";
       });
   })(),
+  // Sliders / settings button — goes straight to the Settings tab.
+  (() => {
+    const st = document.getElementById("btnCallSettings");
+    st &&
+      st.addEventListener("click", () => {
+        try {
+          switchWaTab("settings");
+        } catch (e) {}
+      });
+  })(),
   btnCancelCall.addEventListener("click", cancelOutgoingCall),
   btnToggleMic.addEventListener("click", toggleMic),
   btnToggleCam.addEventListener("click", toggleAudioOnly),
