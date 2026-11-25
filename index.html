@@ -586,14 +586,16 @@
     #incomingCallModal h3 { color: #111b21 !important; }
     #incomingCallModal p,
     #incomingCallModal span { color: #54656f !important; }
-    /* Bulletproof visibility: when not hidden, force the call screen to show
-       (prevents a blank white screen from stale inline display:none). */
-    #incomingCallModal:not(.hidden) {
+    /* SINGLE SOURCE OF TRUTH: body.dc-incoming is the only visibility switch.
+     * Inline display styles caused WebView stale-frame + duplicate-text bugs.
+     * JS only toggles the body class + .hidden; CSS does the rest. */
+    body.dc-incoming #incomingCallModal:not(.hidden) {
       display: flex !important;
       visibility: visible !important;
       opacity: 1 !important;
       background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
     }
+    body.dc-incoming #callView { display: none !important; }
     #incomingCallModal.hidden { display: none !important; }
     /* Music room — light */
     #musicRoom { background: #f0f2f5 !important; color: #111b21 !important; }

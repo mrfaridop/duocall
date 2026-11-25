@@ -3943,8 +3943,9 @@ async function acceptIncomingCall() {
   // NEXT animation frame so WebView never composites both (or neither) at once.
   const revealCallScreen = () => {
     try {
-      const call = document.getElementById("callView");
-      if (call) call.style.setProperty("display", "flex", "important");
+      // hideIncomingUi() no longer touches callView, so showActiveCall() is
+      // now the single owner of the call screen (no competing inline styles).
+      showActiveCall();
       window.scrollTo(0, 0);
       document.body.style.transform = "translateZ(0)";
       void document.body.offsetHeight;
@@ -5851,30 +5852,27 @@ function renderWaCalls() {
 function showIncomingUi() {
   try {
     const modal = document.getElementById("incomingCallModal");
-    const call = document.getElementById("callView");
-    // Hide the call screen behind the incoming modal. The old white-screen
-    // issue was actually a recursion bug (fixed in v1.4.67), so force-hiding
-    // the callscreen is safe again and stops its Voice/Video buttons and
-    // duplicate "User 1 / Incoming call..." text from overlapping the modal.
-    if (call) call.style.setProperty("display", "none", "important");
+    // ONLY toggle state classes — CSS (body.dc-incoming) decides visibility.
+    // No inline display styles: they were the source of stale WebView frames.
+    document.body.classList.add("dc-incoming");
     if (modal) {
       modal.classList.remove("hidden");
-      modal.style.setProperty("display", "flex", "important");
-      modal.style.setProperty("visibility", "visible", "important");
-      modal.style.setProperty("opacity", "1", "important");
+      modal.style.removeProperty("display");
+      modal.style.removeProperty("visibility");
+      modal.style.removeProperty("opacity");
       modal.setAttribute("aria-hidden", "false");
     }
   } catch (e) {}
 }
-/* Single responsibility: ONLY hide the incoming modal. Restoring the call
- * screen is the caller's job (incoming -> accept/end flow), so this function
- * never touches callView — that conflict was causing the white screen. */
+/* ONLY clear the incoming state. The accept/end flow is responsible for
+ * showing the call screen — this never touches callView inline styles. */
 function hideIncomingUi() {
   try {
+    document.body.classList.remove("dc-incoming");
     const modal = document.getElementById("incomingCallModal");
     if (!modal) return;
     modal.classList.add("hidden");
-    modal.style.setProperty("display", "none", "important");
+    modal.style.removeProperty("display");
     modal.style.removeProperty("visibility");
     modal.style.removeProperty("opacity");
     modal.setAttribute("aria-hidden", "true");
