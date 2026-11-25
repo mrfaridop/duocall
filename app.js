@@ -3910,6 +3910,15 @@ async function acceptIncomingCall() {
     (callStateLabel.innerText = "Connecting..."));
   // Incoming modal hid the call screen behind it — bring it back on accept.
   try { showActiveCall(); } catch (err) {}
+  // Force an explicit repaint so WebView doesn't keep the pre-call frame
+  // (a known cause of the white screen after accepting from background).
+  try {
+    window.scrollTo(0, 0);
+    document.body.style.transform = "translateZ(0)";
+    void document.body.offsetHeight;
+    document.body.style.transform = "";
+    document.getElementById("incomingCallModal")?.style.setProperty("display", "none", "important");
+  } catch (e) {}
   try {
     const e = currentCall,
       t = e.metadata?.hasVideo || !1;
@@ -5785,24 +5794,34 @@ function renderWaCalls() {
  * blank white screen. */
 function showIncomingUi() {
   try {
-    incomingCallModal.classList.remove("hidden");
-    incomingCallModal.style.setProperty("display", "flex", "important");
-    incomingCallModal.style.setProperty("visibility", "visible", "important");
-    incomingCallModal.style.setProperty("opacity", "1", "important");
-    incomingCallModal.setAttribute("aria-hidden", "false");
-    // Keep the dark call view hidden behind the incoming modal.
+    const modal = document.getElementById("incomingCallModal");
     const call = document.getElementById("callView");
-    if (call) call.style.display = "none";
+    // Do NOT force callView display:none here — on background resume the
+    // parent layout can vanish while the modal is already visible, which
+    // renders a blank white viewport. Just clear any stale inline display.
+    if (call) call.style.removeProperty("display");
+    if (modal) {
+      modal.classList.remove("hidden");
+      modal.style.setProperty("display", "flex", "important");
+      modal.style.setProperty("visibility", "visible", "important");
+      modal.style.setProperty("opacity", "1", "important");
+      modal.setAttribute("aria-hidden", "false");
+    }
   } catch (e) {}
 }
-/* Hide the incoming screen and clear the inline styles set by showIncomingUi. */
+/* Hide the incoming screen, clear inline styles, and restore the call screen. */
 function hideIncomingUi() {
   try {
-    incomingCallModal.classList.add("hidden");
-    incomingCallModal.style.removeProperty("display");
-    incomingCallModal.style.removeProperty("visibility");
-    incomingCallModal.style.removeProperty("opacity");
-    incomingCallModal.setAttribute("aria-hidden", "true");
+    const modal = document.getElementById("incomingCallModal");
+    if (!modal) return;
+    modal.classList.add("hidden");
+    modal.style.removeProperty("display");
+    modal.style.removeProperty("visibility");
+    modal.style.removeProperty("opacity");
+    modal.setAttribute("aria-hidden", "true");
+    // If a call is actually active, make sure its screen is visible again.
+    const call = document.getElementById("callView");
+    if (call && currentCall) call.style.setProperty("display", "flex", "important");
   } catch (e) {}
 }
 function showActiveCall(hideCallView) {

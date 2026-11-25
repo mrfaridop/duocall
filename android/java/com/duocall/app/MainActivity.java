@@ -514,6 +514,13 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) {}
                 webView.requestLayout();
                 webView.invalidate();
+                // Force a DOM repaint so a stale pre-resume frame (white
+                // screen) is replaced with the current call UI.
+                webView.evaluateJavascript(
+                        "(function(){try{var b=document.body;if(b){b.style.transform='translateZ(0)';"
+                                + "void b.offsetHeight;b.style.transform='';}"
+                                + "return '1';}catch(e){return '0';}})()",
+                        null);
             });
             // Let the web app clear any stale call-only state (hidden nav,
             // wa-in-call flag) and re-render the current tab on resume.
