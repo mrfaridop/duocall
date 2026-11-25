@@ -380,10 +380,21 @@
     }
     html.dc-pip #dcMusicAmbient,
     html.dc-pip #dcMusicPill { display: none !important; }
-    html.dc-lite #dcMusicAmbient,
-    html.dc-lite #dcMusicPill img.dc-pill-art,
-    html.dc-lite #musicDirectArt .dc-art-blur { display: none !important; }
-    html.dc-lite #dcMusicAmbient.dc-ambient-on { background: rgba(11,20,26,0.94); }
+    /* APK defaults to Lite mode. The artwork is a single pre-rasterised static
+       image (not backdrop-filter), so keep it — just use a cheaper blur radius.
+       Hiding it here is why the blur showed on the website but not in the APK. */
+    html.dc-lite #dcMusicAmbient img {
+      filter: blur(18px) saturate(1.15) !important;
+      opacity: 0.4 !important;
+    }
+    html.dc-lite #dcMusicPill img.dc-pill-art {
+      filter: blur(10px) saturate(1.15) !important;
+      opacity: 0.55 !important;
+    }
+    html.dc-lite #musicDirectArt .dc-art-blur {
+      filter: blur(14px) saturate(1.15) !important;
+      opacity: 0.4 !important;
+    }
     #musicPlayerFrame {
       display: block;
       width: 100%;
@@ -1965,7 +1976,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="permissions.js?v=1" defer></script>
-  <script src="app.js?v=114" defer></script>
+  <script src="app.js?v=115" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=2" defer></script>
 </body>

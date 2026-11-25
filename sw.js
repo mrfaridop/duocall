@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v164-ambient-art';
+const CACHE_NAME = 'duocall-v165-ambient-lite';
 const CORE_ASSETS = [
   './',
   './index.html',
