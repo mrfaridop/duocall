@@ -6940,14 +6940,15 @@ async function fetchMusicMeta(e) {
   };
   try {
     const a = new AbortController(),
-      i = setTimeout(() => a.abort(), 5e3),
-      n = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${e}`)}&format=json`,
+      i = setTimeout(() => a.abort(), 8e3),
+      n = `/api/yt?meta=1&id=${encodeURIComponent(e)}`,
       c = await fetch(n, { signal: a.signal });
     if ((clearTimeout(i), !c.ok)) return t;
     const o = await c.json();
+    if (!o || !o.ok) return t;
     return {
       title: String(o.title || t.title).slice(0, 140),
-      thumb: String(o.thumbnail_url || t.thumb).slice(0, 300),
+      thumb: String(o.thumbnail || t.thumb).slice(0, 300),
     };
   } catch (e) {
     return t;
