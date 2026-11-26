@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v168-lockscreen-fix';
+const CACHE_NAME = 'duocall-v169-glow-boost';
 const CORE_ASSETS = [
   './',
   './index.html',
