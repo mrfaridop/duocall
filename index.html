@@ -296,7 +296,8 @@
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(180deg, rgba(11,20,26,0.25), rgba(11,20,26,0.45));
+      /* Rave jaisa: bahut halka gradient — background clear dikhe */
+      background: linear-gradient(180deg, rgba(11,20,26,0.12), rgba(11,20,26,0.28));
     }
     #musicRoom > header,
     #musicRoom > #musicPip,
@@ -1720,9 +1721,9 @@
   </div>
 
   <!-- LISTEN TOGETHER (synced YouTube player + shared queue) -->
-  <div id="musicRoom" class="fixed inset-0 z-[47] bg-[#0b141a] flex-col hidden" style="display:none">
+  <div id="musicRoom" class="fixed inset-0 z-[47] flex-col hidden" style="display:none">
     <div id="dcMusicAmbient" aria-hidden="true"><img id="dcMusicAmbientImg" src="" alt=""></div>
-    <header class="w-full px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21]">
+    <header class="w-full px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21]/70 backdrop-blur-sm">
       <div class="flex items-center gap-2 min-w-0">
         <button id="closeMusicBtn" class="p-2 -ml-2 text-gray-300 hover:text-white active:scale-90 transition" title="Minimize">
           <i class="fa-solid fa-arrow-left text-lg"></i>
@@ -1756,22 +1757,22 @@
          main-thread scrolling — that is what made this tab stutter. -->
     <div class="shrink-0 w-full max-w-md mx-auto px-4 pt-4">
         <!-- Player -->
-        <div class="relative w-full aspect-video rounded-2xl overflow-hidden bg-black border border-zinc-800">
-          <div id="musicPlayerFrame" class="w-full h-full"></div>
-          <div id="musicDirectFrame" class="hidden absolute inset-0 bg-black">
-            <video id="musicDirectVideo" playsinline preload="auto" class="w-full h-full object-contain bg-black"></video>
-            <div id="musicDirectArt" class="hidden absolute inset-0 flex-col items-center justify-center gap-3 bg-gradient-to-br from-emerald-950 via-black to-black">
+        <div class="relative w-full aspect-video rounded-2xl overflow-hidden bg-transparent border border-zinc-800/50">
+          <div id="musicPlayerFrame" class="w-full h-full bg-transparent"></div>
+          <div id="musicDirectFrame" class="hidden absolute inset-0 bg-transparent">
+            <video id="musicDirectVideo" playsinline preload="auto" class="w-full h-full object-contain bg-transparent"></video>
+            <div id="musicDirectArt" class="hidden absolute inset-0 flex-col items-center justify-center gap-3 bg-gradient-to-br from-emerald-950/60 via-black/40 to-black/30">
               <img id="musicDirectArtBlur" class="dc-art-blur" src="" alt="" aria-hidden="true">
               <i id="musicDirectIcon" class="fa-solid fa-music text-5xl text-emerald-400"></i>
               <p id="musicDirectLabel" class="text-[11px] text-gray-500">Direct audio</p>
             </div>
           </div>
-          <div id="musicPlayerPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center px-6 gap-2 bg-[#0b141a]">
+          <div id="musicPlayerPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center px-6 gap-2 bg-[#0b141a]/60">
             <i class="fa-solid fa-circle-play text-4xl text-emerald-400"></i>
             <p class="text-sm text-gray-300 font-medium">YouTube ya direct video link paste karo</p>
             <p class="text-[11px] text-gray-500">MP4, WebM, HLS, MP3 — queue me add karte hi yahin chalega</p>
           </div>
-          <div id="musicTapOverlay" class="absolute inset-0 hidden flex-col items-center justify-center text-center px-6 gap-2 bg-black/80 backdrop-blur-sm">
+          <div id="musicTapOverlay" class="absolute inset-0 hidden flex-col items-center justify-center text-center px-6 gap-2 bg-black/45 backdrop-blur-sm">
             <button id="musicTapBtn" class="px-5 py-2.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-95 text-white text-sm font-semibold shadow-lg shadow-emerald-900/40 transition">
               <i class="fa-solid fa-play mr-1"></i> Tap to listen
             </button>
@@ -1976,7 +1977,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="permissions.js?v=1" defer></script>
-  <script src="app.js?v=123" defer></script>
+  <script src="app.js?v=124" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=3" defer></script>
 </body>
