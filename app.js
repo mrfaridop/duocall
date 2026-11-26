@@ -4143,6 +4143,14 @@ function notifyNativeMusicState(e) {
   try {
     const t = window.DuoCallNative;
     t && "function" == typeof t.setMusicActive && t.setMusicActive(!!e);
+    // Rave-style: keep the WebView renderer alive in the background so
+    // YouTube audio does not stop when the screen turns off.
+    t && "function" == typeof t.setRendererPriority && t.setRendererPriority(!!e);
+    // Forward play/pause to the headless music WebView (app context,
+    // renderer priority waived) so audio survives screen-off / PiP.
+    if ("function" == typeof t.musicWebViewPlay) {
+      e ? t.musicWebViewPlay() : t.musicWebViewPause();
+    }
   } catch (e) {}
   try {
     updateMusicAmbientUI();
@@ -4196,10 +4204,17 @@ window.DuoCallNativeNotificationClick = function (url) {
 };
 window.DuoCallMusicAction = function (e) {
   try {
-    if ("pause" !== e) return;
-    if (music.playing) return void toggleMusicPlayback();
-    if (radioState.playing) return void stopRadio();
-  } catch (e) {}
+    if ("pause" === e) {
+      if (music.playing) return void toggleMusicPlayback();
+      if (radioState.playing) return void stopRadio();
+    } else if ("play" === e) {
+      if (!music.playing) return void toggleMusicPlayback();
+    } else if ("next" === e) {
+      return void skipMusicItem(1);
+    } else if ("prev" === e) {
+      return void skipMusicItem(-1);
+    }
+  } catch (err) {}
 };
 function setupCallEvents(e, t, a = !1, i = !1) {
   ((currentCall = e),
@@ -8373,6 +8388,15 @@ function applyLoadToPlayer(e, t, a) {
     music.currentLoadedId = musicItemKey(e);
   } catch (e) {}
   t && (hideMusicTapPrompt(), verifyMusicStarted());
+  /* Also load the same YouTube URL in the headless music WebView (app context,
+   * renderer priority waived, desktop UA). This keeps audio alive when the main
+   * activity WebView is paused by the system during screen-off / PiP. */
+  try {
+    const nt = window.DuoCallNative;
+    if (nt && "function" == typeof nt.loadMusicUrl && e && e.videoId) {
+      nt.loadMusicUrl("https://www.youtube.com/embed/" + e.videoId + "?autoplay=" + (t ? 1 : 0) + "&mute=1");
+    }
+  } catch (err) {}
 }
 function loadVideoForItem(e, t) {
   if (!e) return;
@@ -10929,7 +10953,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=118")
+          .register("./sw.js?v=119")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

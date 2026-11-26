@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v166-screenoff-resume';
+const CACHE_NAME = 'duocall-v167-rave-bg-music';
 const CORE_ASSETS = [
   './',
   './index.html',
