@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v175-old-search-ui';
+const CACHE_NAME = 'duocall-v176-bg-autoplay';
 const CORE_ASSETS = [
   './',
   './index.html',

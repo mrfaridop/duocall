@@ -4149,10 +4149,13 @@ function notifyNativeMusicState(e) {
     // Forward play/pause to the headless music WebView (app context,
     // renderer priority waived) so audio survives screen-off / PiP.
     if ("function" == typeof t.musicWebViewExecuteJS) {
-      const js = e
-        ? "(function(){try{var v=document.querySelector('video');if(v&&v.paused)v.play();return '1';}catch(e){return '0';}})()"
-        : "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}catch(e){return '0';}})()";
-      t.musicWebViewExecuteJS(js);
+      if (e) {
+        // Force auto-play with retries — YouTube embed may block on first try.
+        t.musicWebViewAutoPlay();
+      } else {
+        t.musicWebViewExecuteJS(
+          "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}catch(e){return '0';}})()");
+      }
     }
   } catch (e) {}
   try {
@@ -8546,9 +8549,8 @@ function resumeMusicIfNeeded() {
     // Rave-style player that survives screen-off / PiP.
     try {
       const nt = window.DuoCallNative;
-      if (nt && "function" == typeof nt.musicWebViewExecuteJS) {
-        nt.musicWebViewExecuteJS(
-          "(function(){try{var v=document.querySelector('video');if(v&&v.paused){v.play();return '1';}return '0';}catch(e){return '0';}})()");
+      if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
+        nt.musicWebViewAutoPlay();
       }
     } catch (err) {}
     if (music.playerReady && music.player) {
@@ -10989,7 +10991,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=127")
+          .register("./sw.js?v=128")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
