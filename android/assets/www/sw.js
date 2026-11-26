@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v169-glow-boost';
+const CACHE_NAME = 'duocall-v170-youtube-app-ui';
 const CORE_ASSETS = [
   './',
   './index.html',
