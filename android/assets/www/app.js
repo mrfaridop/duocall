@@ -8394,7 +8394,22 @@ function applyLoadToPlayer(e, t, a) {
   try {
     const nt = window.DuoCallNative;
     if (nt && "function" == typeof nt.loadMusicUrl && e && e.videoId) {
-      nt.loadMusicUrl("https://www.youtube.com/embed/" + e.videoId + "?autoplay=" + (t ? 1 : 0) + "&mute=1");
+      // Desktop UA + extra autoplay-friendly params so YouTube keeps playing
+      // even when the main activity WebView is paused by screen-off / lock.
+      const autop = t ? 1 : 0;
+      nt.loadMusicUrl(
+        "https://www.youtube.com/embed/" + e.videoId +
+        "?autoplay=" + autop +
+        "&mute=1" +
+        "&playsinline=1" +
+        "&modestbranding=1" +
+        "&disablekb=1" +
+        "&fs=0" +
+        "&rel=0" +
+        "&origin=" + encodeURIComponent(location.origin));
+      if ("function" == typeof nt.setMusicUserAgentDesktop) {
+        nt.setMusicUserAgentDesktop(true);
+      }
     }
   } catch (err) {}
 }
@@ -10953,7 +10968,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=119")
+          .register("./sw.js?v=120")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

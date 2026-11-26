@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v167-rave-bg-music';
+const CACHE_NAME = 'duocall-v168-lockscreen-fix';
 const CORE_ASSETS = [
   './',
   './index.html',
