@@ -1,6 +1,6 @@
 // YouTube search proxy for DuoCall "Listen Together".
 // Response shape:
-//   { query, items: [{ videoId, title, thumb, channel, viewCount, publishedTime, duration }] }
+//   { query, items: [{ videoId, title, thumb, channel, channelAvatar, viewCount, publishedTime, duration, isShort, isVerified }] }
 // Adds in-memory caching (5 min) and a basic per-IP rate limit.
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -127,7 +127,33 @@ function mapItems(data) {
           duration = h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") : m + ":" + String(s).padStart(2, "0");
         }
       }
-      if (title) items.push({ videoId, title, thumb, channel, viewCount, publishedTime, duration });
+      // Channel avatar
+      let channelAvatar = "";
+      if (r.channelThumbnail && Array.isArray(r.channelThumbnail.thumbnails)) {
+        const ct = r.channelThumbnail.thumbnails;
+        channelAvatar = (ct[ct.length - 1] || {}).url || "";
+      }
+      // Verification badge
+      let isVerified = false;
+      if (Array.isArray(r.badges)) {
+        for (const b of r.badges) {
+          if (b.metadataBadgeRenderer && b.metadataBadgeRenderer.label && /verified/i.test(b.metadataBadgeRenderer.label)) {
+            isVerified = true;
+            break;
+          }
+        }
+      }
+      // Shorts detection
+      let isShort = false;
+      if (Array.isArray(r.badges)) {
+        for (const b of r.badges) {
+          if (b.metadataBadgeRenderer && b.metadataBadgeRenderer.label && /short/i.test(b.metadataBadgeRenderer.label)) {
+            isShort = true;
+            break;
+          }
+        }
+      }
+      if (title) items.push({ videoId, title, thumb, channel, channelAvatar, viewCount, publishedTime, duration, isShort, isVerified });
     } catch (e) {}
     if (items.length >= 20) break;
   }
