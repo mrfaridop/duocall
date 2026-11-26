@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v172-rave-player';
+const CACHE_NAME = 'duocall-v173-bg-clear';
 const CORE_ASSETS = [
   './',
   './index.html',
