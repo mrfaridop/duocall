@@ -4148,8 +4148,11 @@ function notifyNativeMusicState(e) {
     t && "function" == typeof t.setRendererPriority && t.setRendererPriority(!!e);
     // Forward play/pause to the headless music WebView (app context,
     // renderer priority waived) so audio survives screen-off / PiP.
-    if ("function" == typeof t.musicWebViewPlay) {
-      e ? t.musicWebViewPlay() : t.musicWebViewPause();
+    if ("function" == typeof t.musicWebViewExecuteJS) {
+      const js = e
+        ? "(function(){try{var v=document.querySelector('video');if(v&&v.paused)v.play();return '1';}catch(e){return '0';}})()"
+        : "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}catch(e){return '0';}})()";
+      t.musicWebViewExecuteJS(js);
     }
   } catch (e) {}
   try {
@@ -8420,11 +8423,11 @@ function applyLoadToPlayer(e, t, a) {
    * activity WebView is paused by the system during screen-off / PiP. */
   try {
     const nt = window.DuoCallNative;
-    if (nt && "function" == typeof nt.loadMusicUrl && e && e.videoId) {
+    if (nt && "function" == typeof nt.loadMusicUrlAutoPlay && e && e.videoId) {
       // Desktop UA + extra autoplay-friendly params so YouTube keeps playing
       // even when the main activity WebView is paused by screen-off / lock.
       const autop = t ? 1 : 0;
-      nt.loadMusicUrl(
+      nt.loadMusicUrlAutoPlay(
         "https://www.youtube.com/embed/" + e.videoId +
         "?autoplay=" + autop +
         "&mute=1" +
@@ -8566,6 +8569,15 @@ function resumeMusicIfNeeded() {
       music.directEl && music.directEl.paused && playDirectMedia();
       return;
     }
+    // Resume headless WebView (YouTube embed) audio first — this is the
+    // Rave-style player that survives screen-off / PiP.
+    try {
+      const nt = window.DuoCallNative;
+      if (nt && "function" == typeof nt.musicWebViewExecuteJS) {
+        nt.musicWebViewExecuteJS(
+          "(function(){try{var v=document.querySelector('video');if(v&&v.paused){v.play();return '1';}return '0';}catch(e){return '0';}})()");
+      }
+    } catch (err) {}
     if (music.playerReady && music.player) {
       const t = music.player.getPlayerState();
       (bgResume || [2, 5].includes(t)) &&
@@ -8578,6 +8590,15 @@ window.DuoCallResumeMusic = function () {
     resumeMusicIfNeeded();
   } catch (e) {}
   return !0;
+};
+window.DuoCallMusicGetState = function () {
+  try {
+    const nt = window.DuoCallNative;
+    if (nt && "function" == typeof nt.musicWebViewGetVideoState) {
+      return nt.musicWebViewGetVideoState();
+    }
+  } catch (e) {}
+  return "{}";
 };
 function onMusicStateChange(e) {
   if (isDirectMusicItem(currentMusicItem())) return;
@@ -10995,7 +11016,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=123")
+          .register("./sw.js?v=124")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v171-youtube-original-ui';
+const CACHE_NAME = 'duocall-v172-rave-player';
 const CORE_ASSETS = [
   './',
   './index.html',
