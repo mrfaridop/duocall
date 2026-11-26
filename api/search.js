@@ -1,6 +1,6 @@
 // YouTube search proxy for DuoCall "Listen Together".
 // Response shape:
-//   { query, items: [{ videoId, title, thumb, channel, channelAvatar, viewCount, publishedTime, duration, isShort, isVerified }] }
+//   { query, items: [{ videoId, title, thumb, channel }] }
 // Adds in-memory caching (5 min) and a basic per-IP rate limit.
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -104,56 +104,7 @@ function mapItems(data) {
         thumb = (thumbs[thumbs.length - 1] || {}).url || "";
       }
       if (!thumb) thumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-      // View count (short form like "1.2M views" or "50K views")
-      let viewCount = "";
-      if (r.viewCountText && r.viewCountText.simpleText) {
-        viewCount = r.viewCountText.simpleText;
-      } else if (r.shortViewCountText && r.shortViewCountText.simpleText) {
-        viewCount = r.shortViewCountText.simpleText;
-      }
-      // Upload time (e.g. "2 days ago", "1 year ago")
-      let publishedTime = "";
-      if (r.publishedTimeText && r.publishedTimeText.simpleText) {
-        publishedTime = r.publishedTimeText.simpleText;
-      }
-      // Duration (e.g. "4:23", "1:12:05")
-      let duration = "";
-      if (r.lengthSeconds) {
-        const secs = Number(r.lengthSeconds);
-        if (!isNaN(secs)) {
-          const h = Math.floor(secs / 3600);
-          const m = Math.floor((secs % 3600) / 60);
-          const s = secs % 60;
-          duration = h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") : m + ":" + String(s).padStart(2, "0");
-        }
-      }
-      // Channel avatar
-      let channelAvatar = "";
-      if (r.channelThumbnail && Array.isArray(r.channelThumbnail.thumbnails)) {
-        const ct = r.channelThumbnail.thumbnails;
-        channelAvatar = (ct[ct.length - 1] || {}).url || "";
-      }
-      // Verification badge
-      let isVerified = false;
-      if (Array.isArray(r.badges)) {
-        for (const b of r.badges) {
-          if (b.metadataBadgeRenderer && b.metadataBadgeRenderer.label && /verified/i.test(b.metadataBadgeRenderer.label)) {
-            isVerified = true;
-            break;
-          }
-        }
-      }
-      // Shorts detection
-      let isShort = false;
-      if (Array.isArray(r.badges)) {
-        for (const b of r.badges) {
-          if (b.metadataBadgeRenderer && b.metadataBadgeRenderer.label && /short/i.test(b.metadataBadgeRenderer.label)) {
-            isShort = true;
-            break;
-          }
-        }
-      }
-      if (title) items.push({ videoId, title, thumb, channel, channelAvatar, viewCount, publishedTime, duration, isShort, isVerified });
+      if (title) items.push({ videoId, title, thumb, channel });
     } catch (e) {}
     if (items.length >= 20) break;
   }

@@ -7234,45 +7234,27 @@ function renderMusicSearchResults(e) {
         const t = escapeMusicAttr(e.videoId),
           a = escapeChatHtml(e.title || "YouTube video"),
           i = escapeMusicAttr(e.thumb || ""),
-          n = e.channel ? escapeChatHtml(e.channel) : "YouTube",
-          vc = e.viewCount ? escapeChatHtml(e.viewCount) : "",
-          pt = e.publishedTime ? escapeChatHtml(e.publishedTime) : "",
-          dur = e.duration ? escapeMusicAttr(e.duration) : "",
-          avatar = escapeMusicAttr(e.channelAvatar || ""),
-          verified = e.isVerified ? '<span class="text-[10px] text-emerald-400 ml-1">✓</span>' : "",
-          shortLabel = e.isShort ? '<span class="absolute top-1 left-1 z-20 bg-black/80 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">SHORTS</span>' : "";
+          n = e.channel ? escapeChatHtml(e.channel) : "YouTube";
         return (
-          '<div class="music-search-card flex flex-col gap-2 px-3 py-3 hover:bg-zinc-800/50 active:bg-zinc-800/70 cursor-pointer transition" data-video-id="' +
+          '<div class="music-search-card flex items-center gap-3 px-3 py-3 hover:bg-zinc-800/50 active:bg-zinc-800/70 cursor-pointer transition" data-video-id="' +
           t +
           '" data-title="' +
           escapeMusicAttr(e.title || "YouTube video") +
           '" data-thumb="' +
           i +
-          '"><div class="relative w-full aspect-video shrink-0 rounded-xl overflow-hidden bg-zinc-800"><img src="' +
+          '"><div class="relative w-28 shrink-0"><img src="' +
           i +
-          '" alt="" loading="lazy" class="w-full h-full object-cover"><div class="absolute inset-0 flex items-center justify-center"><span class="w-10 h-10 rounded-full bg-black/75 border border-white/20 flex items-center justify-center text-white"><i class="fa-solid fa-play text-xs ml-0.5"></i></span></div>' +
-          (dur
-            ? '<div class="absolute bottom-1 right-1 z-10 bg-black/70 text-white text-[11px] font-bold px-1.5 py-0.5 rounded"><span>' +
-              dur +
-              "</span></div>"
-            : "") +
-          shortLabel +
-          '</div><div class="flex gap-2 items-start"><img src="' +
-          avatar +
-          '" class="w-6 h-6 shrink-0 rounded-full bg-zinc-800 border border-zinc-700 object-cover" onerror="this.style.display=\'none\'" alt=""><div class="min-w-0 flex-1"><span class="block text-[14px] font-medium leading-tight text-gray-100" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' +
+          '" alt="" loading="lazy" class="w-28 h-16 rounded-xl object-cover bg-zinc-800"><span class="absolute inset-0 flex items-center justify-center"><span class="w-9 h-9 rounded-full bg-black/70 border border-white/20 flex items-center justify-center text-white"><i class="fa-solid fa-play text-xs ml-0.5"></i></span></span></div><span class="min-w-0 flex-1"><span class="block text-[13px] font-medium leading-tight text-gray-100" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' +
           a +
-          verified +
-          '</span><span class="block text-[11px] text-gray-400 truncate mt-0.5">' +
+          '</span><span class="block text-[11px] text-gray-500 truncate mt-1">' +
           n +
-          '</span><span class="block text-[11px] text-gray-500 truncate mt-0.5">' +
-          (vc && pt ? vc + " • " + pt : vc || pt || "YouTube") +
-          '</span></div></div><button type="button" class="music-search-add mt-2 shrink-0 w-full px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-white text-[11px] font-semibold transition shadow-lg shadow-emerald-500/30" data-video-id="' +
+          ' • YouTube</span></span><button type="button" class="music-search-add shrink-0 px-2.5 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-emerald-400 text-[11px] font-semibold border border-zinc-700 transition" data-video-id="' +
           t +
           '" data-title="' +
           escapeMusicAttr(e.title || "YouTube video") +
           '" data-thumb="' +
           i +
-          '">+ Add to queue</button></div>'
+          '">+ Queue</button></div>'
         );
       })
       .join("")),
@@ -7357,12 +7339,6 @@ async function searchYouTube(e) {
                     title: a,
                     thumb: i,
                     channel: String(e.channel || ""),
-                    channelAvatar: String(e.channelAvatar || ""),
-                    viewCount: String(e.viewCount || ""),
-                    publishedTime: String(e.publishedTime || ""),
-                    duration: String(e.duration || ""),
-                    isShort: !!e.isShort,
-                    isVerified: !!e.isVerified,
                   }
                 );
               } catch (e) {
@@ -7429,9 +7405,6 @@ async function searchYouTube(e) {
                         title: i,
                         thumb: n,
                         channel: String(e.uploaderName || ""),
-                        viewCount: String(e.viewCount || ""),
-                        publishedTime: String(e.uploaded || ""),
-                        duration: String(e.duration || ""),
                       }
                     );
                   } catch (e) {
@@ -11016,7 +10989,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=126")
+          .register("./sw.js?v=127")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
