@@ -427,7 +427,7 @@ public class MainActivity extends Activity {
                                                                 if (type.contains("audio") || type.contains("webm") || type.contains("mp4")) {
                                                                     // Start direct audio playback
                                                                     Intent intent = new Intent(MainActivity.this, MusicService.class);
-                                                                    intent.setAction("play_direct");
+                                                                    intent.putExtra("action", "play_direct");
                                                                     intent.putExtra("audio_url", audioUrl);
                                                                     startService(intent);
                                                                     return;
@@ -442,7 +442,7 @@ public class MainActivity extends Activity {
                                                                 if (kv.length == 2 && kv[0].equals("url")) {
                                                                     String audioUrl = java.net.URLDecoder.decode(kv[1], "UTF-8");
                                                                     Intent intent = new Intent(MainActivity.this, MusicService.class);
-                                                                    intent.setAction("play_direct");
+                                                                    intent.putExtra("action", "play_direct");
                                                                     intent.putExtra("audio_url", audioUrl);
                                                                     startService(intent);
                                                                     return;
@@ -1829,7 +1829,7 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.setAction("play_direct");
+                        intent.putExtra("action", "play_direct");
                         // app.js passes a YouTube video ID (no scheme). If it is
                         // a full URL, treat it as a resolved audio stream.
                         if (value != null && (value.startsWith("http://") || value.startsWith("https://"))) {
@@ -1843,6 +1843,13 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** True when ExoPlayer is the active audio source; JS keeps the
+         * YouTube iframe muted in that case so screen-off never cuts sound. */
+        @JavascriptInterface
+        public boolean isNativeAudioPlaying() {
+            try { return MusicService.isNativePlaying(); } catch (Throwable t) { return false; }
+        }
+
         @JavascriptInterface
         public void pauseDirectAudio() {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
@@ -1850,7 +1857,7 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.setAction("pause_direct");
+                        intent.putExtra("action", "pause_direct");
                         startService(intent);
                     } catch (Throwable ignored) {}
                 }
@@ -1864,7 +1871,7 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.setAction("stop_direct");
+                        intent.putExtra("action", "stop_direct");
                         startService(intent);
                     } catch (Throwable ignored) {}
                 }

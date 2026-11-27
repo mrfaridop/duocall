@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v187-native-controls';
+const CACHE_NAME = 'duocall-v188-native-audio';
 const CORE_ASSETS = [
   './',
   './index.html',

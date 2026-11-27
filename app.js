@@ -8021,6 +8021,18 @@ function tryUnmuteMusicPlayer() {
     return;
   }
   if (!music.playerReady || !music.player) return;
+  // Rave-style: when ExoPlayer is already outputting audio, keep the YouTube
+  // iframe muted. Two simultaneous streams fight over audio focus, and the
+  // iframe pauses on screen-off — which used to cut the native audio too.
+  try {
+    const nt = window.DuoCallNative;
+    if (nt && "function" == typeof nt.isNativeAudioPlaying && nt.isNativeAudioPlaying()) {
+      "function" == typeof music.player.mute && music.player.mute();
+      music.mutedBlocked = !1;
+      hideMusicUnmuteBubble();
+      return;
+    }
+  } catch (e) {}
   let e = !1;
   try {
     ("function" == typeof music.player.unMute && music.player.unMute(),
@@ -8427,6 +8439,27 @@ function applyLoadToPlayer(e, t, a) {
       // Pass just the videoId — MusicService extracts the stream URL internally.
       if ("function" == typeof nt.startDirectAudio) {
         nt.startDirectAudio(e.videoId);
+        // Stream resolution takes a moment. Until ExoPlayer is actually
+        // playing, let the iframe provide sound; once native audio takes over,
+        // mute the iframe so screen-off cannot cut the song.
+        let nativeWatchTries = 0;
+        const nativeWatch = setInterval(() => {
+          nativeWatchTries++;
+          let nativeOn = false;
+          try {
+            nativeOn = !!(nt && "function" == typeof nt.isNativeAudioPlaying
+              && nt.isNativeAudioPlaying());
+          } catch (err) {}
+          if (nativeOn) {
+            try {
+              music.player && "function" == typeof music.player.mute
+                && music.player.mute();
+            } catch (err) {}
+            clearInterval(nativeWatch);
+          } else if (nativeWatchTries >= 16) {
+            clearInterval(nativeWatch);
+          }
+        }, 500);
       }
       if ("function" == typeof nt.setMusicUserAgentDesktop) {
         nt.setMusicUserAgentDesktop(true);
@@ -11006,7 +11039,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=139")
+          .register("./sw.js?v=140")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
