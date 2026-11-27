@@ -7,7 +7,9 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
+import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
@@ -73,10 +75,19 @@ public class MusicService extends Service {
         }
     }
 
-    /** True while ExoPlayer is actually outputting audio (used to stop JS from killing the service). */
+    /** True while either native engine is actually outputting audio. */
     public static boolean isNativePlaying() {
         MusicService svc = sInstance;
-        return svc != null && svc.exoPlayer != null && svc.exoPlayer.isPlaying();
+        if (svc == null) return false;
+        try {
+            if (svc.exoPlayer != null && svc.exoPlayer.isPlaying()) return true;
+        } catch (Throwable ignored) {
+        }
+        try {
+            return svc.fallbackPlayer != null && svc.fallbackPlayer.isPlaying();
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     /** Pause native playback when the user explicitly pauses in the UI. */
@@ -116,8 +127,16 @@ public class MusicService extends Service {
     /** JSON state queried by JS when the activity becomes visible again. */
     public static String getStateJson() {
         MusicService svc = sInstance;
-        boolean playing = svc != null && svc.exoPlayer != null && svc.exoPlayer.isPlaying();
-        long pos = svc != null && svc.exoPlayer != null ? svc.exoPlayer.getCurrentPosition() : 0;
+        boolean playing = isNativePlaying();
+        long pos = 0;
+        if (svc != null) {
+            try {
+                if (svc.exoPlayer != null) pos = svc.exoPlayer.getCurrentPosition();
+                if (pos <= 0 && svc.fallbackPlayer != null)
+                    pos = svc.fallbackPlayer.getCurrentPosition();
+            } catch (Throwable ignored) {
+            }
+        }
         synchronized (sQueue) {
             return "{\"index\":" + sQueueIndex + ",\"playing\":" + playing
                     + ",\"time\":" + (pos / 1000.0) + "}";
@@ -128,6 +147,9 @@ public class MusicService extends Service {
 
     // Media3 ExoPlayer — the actual playback engine.
     private ExoPlayer exoPlayer;
+    private MediaPlayer fallbackPlayer;
+    private Runnable fallbackWatchdog;
+    private static volatile boolean sFallbackActive = false;
     private MediaSession mediaSession;
     private String currentStreamUrl = null;
 
@@ -504,9 +526,17 @@ public class MusicService extends Service {
     }
 
     private void seekDirectAudio(int positionMs) {
+        int ms = Math.max(0, positionMs);
+        try {
+            if (sFallbackActive && fallbackPlayer != null) {
+                fallbackPlayer.seekTo(ms);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
         if (exoPlayer == null) return;
         try {
-            exoPlayer.seekTo(Math.max(0, positionMs));
+            exoPlayer.seekTo(ms);
         } catch (Throwable ignored) {
         }
     }
@@ -514,18 +544,40 @@ public class MusicService extends Service {
     private void setNativeVolume(int volume, boolean muted) {
         sVolume = Math.max(0, Math.min(100, volume));
         sMuted = muted;
-        if (exoPlayer == null) return;
+        float v = muted ? 0f : Math.max(0f, Math.min(1f, sVolume / 100f));
         try {
-            exoPlayer.setVolume(muted ? 0f : Math.max(0f, Math.min(1f, sVolume / 100f)));
+            if (exoPlayer != null) exoPlayer.setVolume(v);
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (fallbackPlayer != null) fallbackPlayer.setVolume(v, v);
         } catch (Throwable ignored) {
         }
     }
 
-    /** Start (or resume) ExoPlayer on the direct stream URL. */
+    /** Start (or resume) native playback on the direct stream URL. */
     private void playDirectAudio(String url) {
-        if (exoPlayer == null) return;
+        // If the fallback engine is already active, resume it instead of
+        // starting a second engine (prevents double audio).
+        if (sFallbackActive && fallbackPlayer != null) {
+            try {
+                setNativeVolume(sVolume, sMuted);
+                if (!fallbackPlayer.isPlaying()) fallbackPlayer.start();
+                sStatus = "Playing (native fallback)";
+                updatePlaybackState(PlaybackState.STATE_PLAYING);
+                refreshNotification();
+                return;
+            } catch (Throwable t) {
+                Log.w("MusicService", "fallback resume failed", t);
+            }
+        }
+        if (exoPlayer == null) {
+            if (url != null && !url.isEmpty()) startFallback(url);
+            return;
+        }
         try {
             if (url != null && !url.isEmpty() && !url.equals(currentStreamUrl)) {
+                stopFallback();
                 currentStreamUrl = url;
                 exoPlayer.setMediaItem(MediaItem.fromUri(url));
                 exoPlayer.prepare();
@@ -535,28 +587,126 @@ public class MusicService extends Service {
             sStatus = "Playing (native audio)";
             updatePlaybackState(PlaybackState.STATE_PLAYING);
             refreshNotification();
+            scheduleFallbackCheck(url);
         } catch (Throwable t) {
             Log.e("MusicService", "ExoPlayer play failed", t);
+            if (url != null && !url.isEmpty()) startFallback(url);
         }
+    }
+
+    /**
+     * ExoPlayer is primary, but some devices report READY without outputting
+     * sound. If it is still not playing after 5s, switch to MediaPlayer —
+     * also native, also screen-off safe, and very reliable for AAC/MP4 URLs.
+     */
+    private void scheduleFallbackCheck(final String url) {
+        if (fallbackWatchdog != null) mainHandler.removeCallbacks(fallbackWatchdog);
+        if (url == null || url.isEmpty()) return;
+        fallbackWatchdog = () -> {
+            boolean ok = false;
+            try {
+                ok = exoPlayer != null && exoPlayer.isPlaying();
+            } catch (Throwable ignored) {
+            }
+            if (!ok) {
+                Log.w("MusicService", "ExoPlayer silent after 5s — switching to MediaPlayer fallback");
+                startFallback(url);
+            }
+        };
+        mainHandler.postDelayed(fallbackWatchdog, 5000);
+    }
+
+    private void stopFallback() {
+        if (fallbackWatchdog != null) {
+            mainHandler.removeCallbacks(fallbackWatchdog);
+            fallbackWatchdog = null;
+        }
+        try {
+            if (exoPlayer != null) exoPlayer.pause();
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (fallbackPlayer != null) {
+                fallbackPlayer.stop();
+                fallbackPlayer.release();
+            }
+        } catch (Throwable ignored) {
+        }
+        fallbackPlayer = null;
+        sFallbackActive = false;
+    }
+
+    private void startFallback(final String url) {
+        if (url == null || url.isEmpty()) return;
+        mainHandler.post(() -> {
+            try {
+                if (exoPlayer != null) exoPlayer.pause();
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (fallbackPlayer != null) {
+                    fallbackPlayer.stop();
+                    fallbackPlayer.release();
+                }
+                MediaPlayer mp = new MediaPlayer();
+                mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
+                mp.setDataSource(url);
+                float v = sMuted ? 0f : Math.max(0f, Math.min(1f, sVolume / 100f));
+                mp.setVolume(v, v);
+                mp.setOnPreparedListener(player -> {
+                    try {
+                        player.start();
+                        sFallbackActive = true;
+                        sStatus = "Playing (native fallback)";
+                        updatePlaybackState(PlaybackState.STATE_PLAYING);
+                        refreshNotification();
+                    } catch (Throwable t) {
+                        Log.e("MusicService", "fallback start failed", t);
+                    }
+                });
+                mp.setOnErrorListener((player, what, extra) -> {
+                    Log.e("MusicService", "fallback error what=" + what + " extra=" + extra);
+                    sFallbackActive = false;
+                    sStatus = "Stream error — Retry stream";
+                    refreshNotification();
+                    return true;
+                });
+                fallbackPlayer = mp;
+                mp.prepareAsync();
+            } catch (Throwable t) {
+                Log.e("MusicService", "fallback init failed", t);
+                sStatus = "Stream error — Retry stream";
+                refreshNotification();
+            }
+        });
     }
 
     private void pauseDirectAudio() {
         sStatus = "Paused";
         mainHandler.post(this::refreshNotification);
-        if (exoPlayer == null) return;
         try {
-            exoPlayer.pause();
-            updatePlaybackState(PlaybackState.STATE_PAUSED);
-        } catch (Throwable ignored) {}
+            if (sFallbackActive && fallbackPlayer != null) fallbackPlayer.pause();
+        } catch (Throwable ignored) {
+        }
+        if (fallbackWatchdog != null) {
+            mainHandler.removeCallbacks(fallbackWatchdog);
+            fallbackWatchdog = null;
+        }
+        try {
+            if (exoPlayer != null) exoPlayer.pause();
+        } catch (Throwable ignored) {
+        }
+        updatePlaybackState(PlaybackState.STATE_PAUSED);
     }
 
     private void stopDirectAudio() {
         sStatus = "Stopped";
         mainHandler.post(this::refreshNotification);
-        if (exoPlayer == null) return;
+        stopFallback();
         try {
-            exoPlayer.stop();
-        } catch (Throwable ignored) {}
+            if (exoPlayer != null) exoPlayer.stop();
+        } catch (Throwable ignored) {
+        }
         currentStreamUrl = null;
         updatePlaybackState(PlaybackState.STATE_STOPPED);
     }
@@ -617,6 +767,8 @@ public class MusicService extends Service {
     public void onDestroy() {
         sInstance = null;
         try { resolverExecutor.shutdownNow(); } catch (Throwable ignored) {}
+        try { artworkExecutor.shutdownNow(); } catch (Throwable ignored) {}
+        try { stopFallback(); } catch (Throwable ignored) {}
         try {
             if (exoPlayer != null) {
                 exoPlayer.release();
