@@ -121,6 +121,8 @@ public class MusicService extends Service {
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setContentIntent(pi)
+                .setStyle(new Notification.MediaStyle()
+                        .setShowActionsInCompactView(0, 1, 2))
                 .addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_media_previous, "", prevPi).build())
                 .addAction(new Notification.Action.Builder(
