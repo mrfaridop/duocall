@@ -5,9 +5,10 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.media.AudioAttributes;
-import android.media.MediaPlayer;
-import android.net.Uri;
+import android.media.AudioManager;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -15,21 +16,19 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
-import java.io.IOException;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Foreground service for YouTube/radio playback. Keeps the WebView process
- * alive and holds a partial wake lock so audio keeps playing with the screen off.
+ * Foreground service for YouTube/radio playback.
  *
- * Supports two playback modes:
- * 1. Headless WebView (YouTube embed) - controlled via JS bridge
- * 2. Direct audio stream (MP3/HLS) - MediaPlayer based, works on lock screen
- *
- * This is separate from CallService on purpose: CallService is a microphone
- * foreground service, while media playback needs the mediaPlayback type on
- * Android 14+.
+ * Uses AndroidX Media3 ExoPlayer (same engine as Rave) so DASH/HLS/progressive
+ * streams play natively with the screen off and appear on the lock screen with
+ * full media controls. A partial wake lock keeps the process alive.
  */
 public class MusicService extends Service {
 
@@ -43,17 +42,15 @@ public class MusicService extends Service {
 
     private PowerManager.WakeLock wakeLock;
 
-    // MediaPlayer for direct audio stream playback (Option B - YouTube direct stream)
-    private MediaPlayer mediaPlayer;
-    private String currentAudioUrl = null;
-    private boolean isMediaPlayerPlaying = false;
+    // Media3 ExoPlayer — the actual playback engine.
+    private ExoPlayer exoPlayer;
+    private MediaSession mediaSession;
+    private String currentStreamUrl = null;
 
-    // YouTube server for extracting direct audio URLs
-    private YouTubeServer youTubeServer;
-
-    // Network extraction must never run on the main thread.
+    // YouTube stream resolution (network) must never run on the main thread.
     private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private YouTubeServer youTubeServer;
 
     /** Called from the WebView bridge; only refreshes text, never touches playback. */
     public static void updateMeta(android.content.Context context, String title, String artist) {
@@ -64,6 +61,7 @@ public class MusicService extends Service {
         MusicService svc = sInstance;
         if (svc != null) {
             try {
+                svc.updateSessionMetadata();
                 ((android.app.NotificationManager) context.getSystemService(NOTIFICATION_SERVICE))
                         .notify(NOTIF_ID, svc.buildNotification());
             } catch (Throwable ignored) {
@@ -86,6 +84,71 @@ public class MusicService extends Service {
             } catch (Exception ignored) {
             }
         }
+
+        // Audio focus + media button handling through a real MediaSession.
+        try {
+            mediaSession = new MediaSession(this, "DuoCallMusic");
+            mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
+                    | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override
+                public void onPlay() { mainHandler.post(() -> playDirectAudio(null)); }
+
+                @Override
+                public void onPause() { mainHandler.post(MusicService.this::pauseDirectAudio); }
+
+                @Override
+                public void onStop() { mainHandler.post(MusicService.this::stopDirectAudio); }
+
+                @Override
+                public void onSkipToNext() { mainHandler.post(MusicService.this::notifyNext); }
+
+                @Override
+                public void onSkipToPrevious() { mainHandler.post(MusicService.this::notifyPrev); }
+            });
+            mediaSession.setActive(true);
+        } catch (Throwable t) {
+            Log.e("MusicService", "MediaSession init failed", t);
+        }
+
+        try {
+            exoPlayer = new ExoPlayer.Builder(this)
+                    .setAudioAttributes(
+                            new androidx.media3.common.AudioAttributes.Builder()
+                                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                                    .build(),
+                            true)
+                    .setHandleAudioBecomingNoisy(true)
+                    .build();
+            exoPlayer.addListener(new Player.Listener() {
+                @Override
+                public void onPlaybackStateChanged(int state) {
+                    updatePlaybackState(state == Player.STATE_BUFFERING
+                            ? PlaybackState.STATE_BUFFERING
+                            : state == Player.STATE_READY
+                                ? (exoPlayer.isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED)
+                                : state == Player.STATE_ENDED
+                                    ? PlaybackState.STATE_STOPPED
+                                    : PlaybackState.STATE_NONE);
+                }
+
+                @Override
+                public void onIsPlayingChanged(boolean isPlaying) {
+                    updatePlaybackState(isPlaying
+                            ? PlaybackState.STATE_PLAYING
+                            : PlaybackState.STATE_PAUSED);
+                }
+
+                @Override
+                public void onPlayerError(androidx.media3.common.PlaybackException error) {
+                    Log.e("MusicService", "ExoPlayer error", error);
+                    updatePlaybackState(PlaybackState.STATE_ERROR);
+                }
+            });
+        } catch (Throwable t) {
+            Log.e("MusicService", "ExoPlayer init failed", t);
+        }
     }
 
     @Override
@@ -98,10 +161,10 @@ public class MusicService extends Service {
                 switch (action) {
                     case "play_direct":
                         if (url != null) {
-                            startDirectAudio(url);
+                            playDirectAudio(url);
                         } else if (videoId != null) {
-                            // Resolve on a background thread — network on the main
-                            // thread throws NetworkOnMainThreadException and crashes.
+                            // Resolve YouTube stream off the main thread, then
+                            // hand the direct URL to ExoPlayer on the main thread.
                             final String vid = videoId;
                             resolverExecutor.execute(() -> {
                                 final String streamUrl;
@@ -112,13 +175,19 @@ public class MusicService extends Service {
                                     return;
                                 }
                                 if (streamUrl != null && !streamUrl.isEmpty()) {
-                                    mainHandler.post(() -> startDirectAudio(streamUrl));
+                                    mainHandler.post(() -> playDirectAudio(streamUrl));
+                                } else {
+                                    Log.w("MusicService", "No direct stream for " + vid
+                                            + " — headless WebView will continue");
                                 }
                             });
                         }
                         break;
                     case "pause_direct":
                         pauseDirectAudio();
+                        break;
+                    case "resume_direct":
+                        playDirectAudio(null);
                         break;
                     case "stop_direct":
                         stopDirectAudio();
@@ -139,6 +208,8 @@ public class MusicService extends Service {
             } catch (Throwable ignored) {
             }
         }
+        updatePlaybackState(exoPlayer != null && exoPlayer.isPlaying()
+                ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED);
         return START_NOT_STICKY;
     }
 
@@ -152,30 +223,22 @@ public class MusicService extends Service {
         }
         PendingIntent pi = PendingIntent.getActivity(this, 30, open, piFlags);
 
-        // Notification action buttons use Broadcast (not Activity) so the app
-        // does NOT open when play/pause/prev/next is tapped from the
-        // notification shade — MusicActionReceiver handles it in background.
-        Intent pause = new Intent(this, MusicActionReceiver.class);
-        pause.putExtra("action", "pause");
-        PendingIntent pausePi = PendingIntent.getBroadcast(this, 31, pause, piFlags);
-
-        Intent play = new Intent(this, MusicActionReceiver.class);
-        play.putExtra("action", "play");
-        PendingIntent playPi = PendingIntent.getBroadcast(this, 32, play, piFlags);
-
-        Intent prev = new Intent(this, MusicActionReceiver.class);
-        prev.putExtra("action", "prev");
-        PendingIntent prevPi = PendingIntent.getBroadcast(this, 33, prev, piFlags);
-
-        Intent next = new Intent(this, MusicActionReceiver.class);
-        next.putExtra("action", "next");
-        PendingIntent nextPi = PendingIntent.getBroadcast(this, 34, next, piFlags);
+        // Broadcast actions: notification buttons do NOT open the app.
+        PendingIntent prevPi = actionPi("prev", 33, piFlags);
+        PendingIntent pausePi = actionPi("pause", 31, piFlags);
+        PendingIntent playPi = actionPi("play", 32, piFlags);
+        PendingIntent nextPi = actionPi("next", 34, piFlags);
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             b = new Notification.Builder(this, CHANNEL_ID);
         } else {
             b = new Notification.Builder(this);
+        }
+        Notification.MediaStyle style = new Notification.MediaStyle()
+                .setShowActionsInCompactView(0, 1, 2);
+        if (mediaSession != null) {
+            style.setMediaSession(mediaSession.getSessionToken());
         }
         b.setContentTitle(sTitle)
                 .setContentText(sArtist)
@@ -184,8 +247,7 @@ public class MusicService extends Service {
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setContentIntent(pi)
-                .setStyle(new Notification.MediaStyle()
-                        .setShowActionsInCompactView(0, 1, 2))
+                .setStyle(style)
                 .addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_media_previous, "", prevPi).build())
                 .addAction(new Notification.Action.Builder(
@@ -195,87 +257,115 @@ public class MusicService extends Service {
         return b.build();
     }
 
-    /**
-     * Start direct audio playback using MediaPlayer (Option B).
-     * Plays on lock screen without WebView.
-     */
-    private void startDirectAudio(String url) {
-        stopDirectAudio();
+    private PendingIntent actionPi(String action, int requestCode, int flags) {
+        Intent i = new Intent(this, MusicActionReceiver.class);
+        i.putExtra("action", action);
+        return PendingIntent.getBroadcast(this, requestCode, i, flags);
+    }
+
+    /** Start (or resume) ExoPlayer on the direct stream URL. */
+    private void playDirectAudio(String url) {
+        if (exoPlayer == null) return;
         try {
-            mediaPlayer = new MediaPlayer();
-            mediaPlayer.setAudioAttributes(
-                    new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-            );
-            mediaPlayer.setDataSource(this, Uri.parse(url));
-            mediaPlayer.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            mediaPlayer.setOnPreparedListener(mp -> {
-                mp.start();
-                isMediaPlayerPlaying = true;
-                Log.d("MusicService", "Direct audio started playing: " + url);
-            });
-            mediaPlayer.setOnCompletionListener(mp -> {
-                isMediaPlayerPlaying = false;
-            });
-            mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                Log.e("MusicService", "Direct audio error: what=" + what + " extra=" + extra);
-                isMediaPlayerPlaying = false;
-                return false;
-            });
-            mediaPlayer.prepareAsync();
-            currentAudioUrl = url;
-        } catch (IOException e) {
-            Log.e("MusicService", "Failed to start direct audio", e);
+            if (url != null && !url.isEmpty() && !url.equals(currentStreamUrl)) {
+                currentStreamUrl = url;
+                exoPlayer.setMediaItem(MediaItem.fromUri(url));
+                exoPlayer.prepare();
+            }
+            exoPlayer.play();
+            updatePlaybackState(PlaybackState.STATE_PLAYING);
+        } catch (Throwable t) {
+            Log.e("MusicService", "ExoPlayer play failed", t);
         }
     }
 
     private void pauseDirectAudio() {
-        if (mediaPlayer != null && isMediaPlayerPlaying) {
-            mediaPlayer.pause();
-            isMediaPlayerPlaying = false;
-        }
+        if (exoPlayer == null) return;
+        try {
+            exoPlayer.pause();
+            updatePlaybackState(PlaybackState.STATE_PAUSED);
+        } catch (Throwable ignored) {}
     }
 
     private void stopDirectAudio() {
-        if (mediaPlayer != null) {
-            try {
-                mediaPlayer.stop();
-            } catch (Exception ignored) {}
-            mediaPlayer.release();
-            mediaPlayer = null;
-        }
-        isMediaPlayerPlaying = false;
-        currentAudioUrl = null;
+        if (exoPlayer == null) return;
+        try {
+            exoPlayer.stop();
+        } catch (Throwable ignored) {}
+        currentStreamUrl = null;
+        updatePlaybackState(PlaybackState.STATE_STOPPED);
+    }
+
+    // Forwarded from notification / MediaSession so JS can advance the queue.
+    private void notifyNext() {
+        android.content.Intent i = new android.content.Intent("com.duocall.MUSIC_NEXT");
+        i.setPackage(getPackageName());
+        try { sendBroadcast(i); } catch (Throwable ignored) {}
+    }
+
+    private void notifyPrev() {
+        android.content.Intent i = new android.content.Intent("com.duocall.MUSIC_PREV");
+        i.setPackage(getPackageName());
+        try { sendBroadcast(i); } catch (Throwable ignored) {}
+    }
+
+    private void updateSessionMetadata() {
+        if (mediaSession == null) return;
+        try {
+            MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, sTitle)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, sArtist)
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, -1);
+            mediaSession.setMetadata(mb.build());
+        } catch (Throwable ignored) {}
+    }
+
+    private void updatePlaybackState(int state) {
+        if (mediaSession == null) return;
+        try {
+            long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+                    | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackState.ACTION_STOP;
+            float speed = state == PlaybackState.STATE_PLAYING ? 1.0f : 0.0f;
+            PlaybackState.Builder b = new PlaybackState.Builder()
+                    .setState(state, exoPlayer == null ? 0 : exoPlayer.getCurrentPosition(), speed, 0)
+                    .setActions(actions)
+                    .setActiveQueueItemId(0);
+            if (state == PlaybackState.STATE_ERROR) {
+                b.setErrorMessage("Playback unavailable");
+            }
+            mediaSession.setPlaybackState(b.build());
+        } catch (Throwable ignored) {}
     }
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        try {
-            stopDirectAudio();
-        } catch (Throwable ignored) {}
-        try {
-            stopSelf();
-        } catch (Throwable ignored) {}
+        try { stopDirectAudio(); } catch (Throwable ignored) {}
+        try { stopSelf(); } catch (Throwable ignored) {}
         super.onTaskRemoved(rootIntent);
     }
 
     @Override
     public void onDestroy() {
         sInstance = null;
+        try { resolverExecutor.shutdownNow(); } catch (Throwable ignored) {}
         try {
-            resolverExecutor.shutdownNow();
-        } catch (Throwable ignored) {}
-        stopDirectAudio();
-        try {
-            if (wakeLock != null && wakeLock.isHeld()) {
-                wakeLock.release();
+            if (exoPlayer != null) {
+                exoPlayer.release();
+                exoPlayer = null;
             }
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
         try {
-            stopForeground(true);
-        } catch (Exception ignored) {}
+            if (mediaSession != null) {
+                mediaSession.setActive(false);
+                mediaSession.release();
+                mediaSession = null;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Throwable ignored) {}
+        try { stopForeground(true); } catch (Throwable ignored) {}
         super.onDestroy();
     }
 

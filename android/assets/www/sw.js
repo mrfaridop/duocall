@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v184-crash-fix';
+const CACHE_NAME = 'duocall-v185-exoplayer';
 const CORE_ASSETS = [
   './',
   './index.html',
