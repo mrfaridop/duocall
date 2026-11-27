@@ -4,271 +4,170 @@ import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.net.URLEncoder;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * YouTubeServer equivalent - resolves YouTube video URLs and extracts
- * streaming manifests (dash/hls). Uses YouTube's player response API.
+ * Resolves a YouTube video ID into a direct audio stream URL for ExoPlayer.
+ *
+ * Key finding: YouTube's official ANDROID client (20.10.38) returns
+ * playabilityStatus=OK with direct googlevideo.com URLs in streamingData —
+ * no PoToken, no signature cipher, no bot check. WEB/TV clients return
+ * LOGIN_REQUIRED ("Sign in to confirm you're not a bot"), so they are not used.
+ *
+ * Network calls must be made off the main thread (MusicService already does
+ * this through resolverExecutor).
  */
 public class YouTubeServer {
 
     private static final String TAG = "YouTubeServer";
-    private static final String YOUTUBE_EMBED_URL = "https://www.youtube.com/embed/";
-    private static final String YOUTUBE_WATCH_URL = "https://www.youtube.com/watch?v=";
-
-    private YouTubeCipher cipher;
+    private static final String API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
+    private static final String PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?key=" + API_KEY;
+    private static final String CLIENT_NAME = "ANDROID";
+    private static final String CLIENT_VERSION = "20.10.38";
+    private static final int ANDROID_SDK_VERSION = 35;
+    private static final String USER_AGENT =
+            "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
 
     public YouTubeServer() {
-        this.cipher = new YouTubeCipher();
-    }
-
-    public void setCipher(YouTubeCipher cipher) {
-        this.cipher = cipher;
     }
 
     /**
-     * Get video metadata and streaming URL from a YouTube video ID.
-     * Returns the best available audio stream URL.
+     * Return a direct audio-only stream URL (audio/mp4 preferred) for videoId,
+     * or null if YouTube refuses / no audio format is available.
      */
     public String getAudioStreamUrl(String videoId) {
         if (videoId == null || videoId.isEmpty()) return null;
 
-        try {
-            // Method 1: Try youtubei/v1/player API (newer, may work without PoToken)
-            String playerUrl = "https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
-            String playerData = "{\"videoId\":\"" + videoId + "\",\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"2.20240709.01.00\"}}}";
+        String response = fetchPlayerResponse(videoId);
+        if (response == null || response.isEmpty()) return null;
 
-            String response = postJson(playerUrl, playerData);
-            if (response != null && !response.isEmpty()) {
-                String streamUrl = extractStreamUrlFromPlayerResponse(response);
-                if (streamUrl != null && !streamUrl.isEmpty()) {
-                    return streamUrl;
-                }
-            }
-
-            // Method 2: Fallback to embed page parsing
-            String embedUrl = YOUTUBE_EMBED_URL + videoId + "?autoplay=1&mute=1";
-            String embedHtml = getHtml(embedUrl);
-            if (embedHtml != null) {
-                String streamUrl = extractStreamUrlFromEmbed(embedHtml);
-                if (streamUrl != null && !streamUrl.isEmpty()) {
-                    return streamUrl;
-                }
-            }
-
-            // Method 3: Try watch page
-            String watchUrl = YOUTUBE_WATCH_URL + videoId;
-            String watchHtml = getHtml(watchUrl);
-            if (watchHtml != null) {
-                String streamUrl = extractStreamUrlFromWatch(watchHtml);
-                if (streamUrl != null && !streamUrl.isEmpty()) {
-                    return streamUrl;
-                }
-            }
-
-        } catch (Exception e) {
-            android.util.Log.e("YouTubeServer", "Error getting audio stream", e);
+        String url = extractAudioUrl(response);
+        if (url != null && !url.isEmpty()) {
+            Log.d(TAG, "Resolved direct audio stream for " + videoId);
+            return unescape(url);
         }
-
+        Log.w(TAG, "No direct audio URL in player response for " + videoId);
         return null;
     }
 
-    private String postJson(String urlString, String jsonBody) {
+    private String fetchPlayerResponse(String videoId) {
         try {
-            URL url = new URL(urlString);
+            URL url = new URL(PLAYER_URL);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
-            conn.setRequestProperty("X-Youtube-Client-Name", "1");
-            conn.setRequestProperty("X-Youtube-Client-Version", "2.20240709.01.00");
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            conn.setRequestProperty("X-Youtube-Client-Name", "3");
+            conn.setRequestProperty("X-Youtube-Client-Version", CLIENT_VERSION);
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(15000);
 
-            java.io.OutputStream os = conn.getOutputStream();
-            os.write(jsonBody.getBytes("UTF-8"));
+            String body = "{\"context\":{\"client\":{"
+                    + "\"clientName\":\"" + CLIENT_NAME + "\","
+                    + "\"clientVersion\":\"" + CLIENT_VERSION + "\","
+                    + "\"androidSdkVersion\":" + ANDROID_SDK_VERSION + ","
+                    + "\"hl\":\"en\",\"gl\":\"US\"}},"
+                    + "\"videoId\":\"" + videoId + "\","
+                    + "\"contentCheckOk\":true,\"racyCheckOk\":true}";
+
+            OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
             os.flush();
             os.close();
 
-            int responseCode = conn.getResponseCode();
-            if (responseCode == HttpURLConnection.HTTP_OK) {
-                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line);
-                }
-                reader.close();
-                return sb.toString();
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                Log.w(TAG, "Player API HTTP " + code + " for " + videoId);
+                return null;
             }
-        } catch (Exception e) {
-            android.util.Log.e("YouTubeServer", "POST error", e);
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line);
+            reader.close();
+            return sb.toString();
+        } catch (Throwable t) {
+            Log.e(TAG, "Player API request failed", t);
+            return null;
         }
-        return null;
     }
 
-    private String getHtml(String urlString) {
-        try {
-            URL url = new URL(urlString);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
-
-            int responseCode = conn.getResponseCode();
-            if (responseCode == HttpURLConnection.HTTP_OK) {
-                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line);
-                }
-                reader.close();
-                return sb.toString();
-            }
-        } catch (Exception e) {
-            android.util.Log.e("YouTubeServer", "GET error", e);
-        }
-        return null;
-    }
-
-    /**
-     * Extract stream URL from YouTube player response JSON.
-     */
-    private String extractStreamUrlFromPlayerResponse(String json) {
-        try {
-            // Modern YouTube responses put streams in streamingData.formats /
-            // adaptiveFormats instead of url_encoded_fmt_stream_map. Prefer an
-            // audio-only format so the MediaPlayer plays just sound.
-            String modern = extractFromStreamingData(json);
-            if (modern != null && !modern.isEmpty()) return modern;
-
-            // Look for url_encoded_fmt_stream_map in the JSON
-            Pattern pattern = Pattern.compile("\"url_encoded_fmt_stream_map\"\\s*:\\s*\"([^\"]+)\"");
-            Matcher matcher = pattern.matcher(json);
-            if (matcher.find()) {
-                String streamMap = matcher.group(1);
-                streamMap = java.net.URLDecoder.decode(streamMap, "UTF-8");
-                String[] streams = streamMap.split(",");
-                for (String stream : streams) {
-                    String[] params = stream.split("&");
-                    String url = null;
-                    String type = null;
-                    for (String param : params) {
-                        String[] kv = param.split("=", 2);
-                        if (kv.length == 2) {
-                            if (kv[0].equals("url")) {
-                                url = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                            } else if (kv[0].equals("type")) {
-                                type = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                            }
-                        }
-                    }
-                    if (url != null && type != null) {
-                        if (type.contains("audio") || type.contains("webm") || type.contains("mp4")) {
-                            return url;
-                        }
-                    }
-                }
-                // Fallback: first URL
-                if (streams.length > 0) {
-                    String[] params = streams[0].split("&");
-                    for (String param : params) {
-                        String[] kv = param.split("=", 2);
-                        if (kv.length == 2 && kv[0].equals("url")) {
-                            return java.net.URLDecoder.decode(kv[1], "UTF-8");
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            android.util.Log.e("YouTubeServer", "Error extracting stream URL", e);
-        }
-        return null;
-    }
-
-    /** Pull an audio-only direct URL out of streamingData in a player response. */
-    private String extractFromStreamingData(String json) {
+    /** Pick the best audio-only format with a direct URL. */
+    private String extractAudioUrl(String json) {
         if (json == null) return null;
-        int sd = json.indexOf("\"streamingData\"");
-        if (sd < 0) return null;
-        String section = json.substring(sd);
-        Matcher urls = Pattern.compile("\"url\":\"(https://[^\"]+)\"").matcher(section);
-        String firstUrl = null;
-        while (urls.find()) {
-            String url = urls.group(1).replace("\\u0026", "&").replace("\\/", "/");
-            if (firstUrl == null) firstUrl = url;
-            int from = Math.max(0, urls.start() - 700);
-            int to = Math.min(section.length(), urls.end() + 700);
-            String window = section.substring(from, to);
-            if (window.contains("\"mimeType\":\"audio/") || window.contains("audio/mp4") || window.contains("audio/webm")) {
-                return url;
+
+        // Sanity check: do not bother parsing if YouTube refused playback.
+        int ps = json.indexOf("\"playabilityStatus\"");
+        if (ps >= 0) {
+            String head = json.substring(ps, Math.min(json.length(), ps + 400));
+            Matcher status = Pattern.compile("\"status\"\\s*:\\s*\"([^\"]+)\"").matcher(head);
+            if (status.find() && !"OK".equals(status.group(1))) {
+                Log.w(TAG, "Playability status: " + status.group(1));
+                return null;
             }
         }
-        return firstUrl;
+
+        // 1) audio/mp4 itag 140 (AAC 128k) — ideal for background music.
+        String url = findFormat(json, 140);
+        if (url != null) return url;
+
+        // 2) any audio/mp4 format.
+        url = findAudioFormat(json, "audio/mp4");
+        if (url != null) return url;
+
+        // 3) audio/webm Opus itag 251 — ExoPlayer supports it too.
+        url = findFormat(json, 251);
+        if (url != null) return url;
+        url = findAudioFormat(json, "audio/webm");
+        if (url != null) return url;
+
+        // 4) last resort: progressive 360p (has audio + video).
+        return findFormat(json, 18);
     }
 
-    /**
-     * Extract stream URL from embed page HTML.
-     */
-    private String extractStreamUrlFromEmbed(String html) {
-        if (html == null) return null;
-        try {
-            Pattern pattern = Pattern.compile("url_encoded_fmt_stream_map\"?:\\s*\"([^\"]+)\"");
-            Matcher matcher = pattern.matcher(html);
-            if (matcher.find()) {
-                String streamMap = matcher.group(1);
-                streamMap = java.net.URLDecoder.decode(streamMap, "UTF-8");
-                String[] streams = streamMap.split(",");
-                if (streams.length > 0) {
-                    String[] params = streams[0].split("&");
-                    for (String param : params) {
-                        String[] kv = param.split("=", 2);
-                        if (kv.length == 2 && kv[0].equals("url")) {
-                            return java.net.URLDecoder.decode(kv[1], "UTF-8");
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            android.util.Log.e("YouTubeServer", "Error extracting from embed", e);
+    /** Find a format object by itag and return its url field. */
+    private String findFormat(String json, int itag) {
+        String marker = "\"itag\":" + itag;
+        int from = 0;
+        int idx;
+        while ((idx = json.indexOf(marker, from)) >= 0) {
+            // Format objects contain nested objects (initRange etc.), so use a
+            // window after the itag instead of a brace-delimited regex.
+            int end = Math.min(json.length(), idx + 4000);
+            Matcher um = Pattern.compile("\"url\"\\s*:\\s*\"(https://[^\"]+)\"")
+                    .matcher(json.substring(idx, end));
+            if (um.find()) return unescape(um.group(1));
+            from = idx + marker.length();
         }
         return null;
     }
 
-    /**
-     * Extract stream URL from watch page HTML.
-     */
-    private String extractStreamUrlFromWatch(String html) {
-        if (html == null) return null;
-        try {
-            Pattern pattern = Pattern.compile("url_encoded_fmt_stream_map\"?:\\s*\"([^\"]+)\"");
-            Matcher matcher = pattern.matcher(html);
-            if (matcher.find()) {
-                String streamMap = matcher.group(1);
-                streamMap = java.net.URLDecoder.decode(streamMap, "UTF-8");
-                String[] streams = streamMap.split(",");
-                if (streams.length > 0) {
-                    String[] params = streams[0].split("&");
-                    for (String param : params) {
-                        String[] kv = param.split("=", 2);
-                        if (kv.length == 2 && kv[0].equals("url")) {
-                            return java.net.URLDecoder.decode(kv[1], "UTF-8");
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            android.util.Log.e("YouTubeServer", "Error extracting from watch", e);
+    /** Find any audio format by mime marker and return its url. */
+    private String findAudioFormat(String json, String marker) {
+        String needle = "\"mimeType\":\"" + marker;
+        int from = 0;
+        int idx;
+        while ((idx = json.indexOf(needle, from)) >= 0) {
+            // url normally precedes mimeType in YouTube's format objects, so
+            // look backwards as well as forwards.
+            int start = Math.max(0, idx - 4000);
+            Matcher um = Pattern.compile("\"url\"\\s*:\\s*\"(https://[^\"]+)\"")
+                    .matcher(json.substring(start, idx));
+            String found = null;
+            while (um.find()) found = um.group(1);
+            if (found != null) return unescape(found);
+            from = idx + needle.length();
         }
         return null;
+    }
+
+    private String unescape(String s) {
+        return s.replace("\\u0026", "&").replace("\\/", "/").replace("&amp;", "&");
     }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v185-exoplayer';
+const CACHE_NAME = 'duocall-v186-android-client';
 const CORE_ASSETS = [
   './',
   './index.html',
