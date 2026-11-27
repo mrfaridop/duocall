@@ -93,14 +93,12 @@ public class MusicService extends Service {
 
     static class QueueItem {
         final String videoId;
-        final String url;          // Direct file URL (MP3/MP4/Drive) — skips YouTube resolver
         final String title;
         final String artist;
         final String thumb;
 
-        QueueItem(String videoId, String url, String title, String artist, String thumb) {
+        QueueItem(String videoId, String title, String artist, String thumb) {
             this.videoId = videoId == null ? "" : videoId;
-            this.url = url == null ? "" : url;
             this.title = title == null || title.trim().isEmpty() ? "DuoCall music" : title;
             this.artist = artist == null || artist.trim().isEmpty()
                     ? "DuoCall Listen Together" : artist;
@@ -141,9 +139,8 @@ public class MusicService extends Service {
                     for (int i = 0; i < a.length(); i++) {
                         JSONObject q = a.getJSONObject(i);
                         sQueue.add(new QueueItem(
-                                q.optString("videoId"), q.optString("url"),
-                                q.optString("title"), q.optString("artist"),
-                                q.optString("thumb")));
+                                q.optString("videoId"), q.optString("title"),
+                                q.optString("artist"), q.optString("thumb")));
                     }
                 }
                 sQueueIndex = Math.max(0, Math.min(idx, Math.max(0, sQueue.size() - 1)));
@@ -450,6 +447,10 @@ public class MusicService extends Service {
         return PendingIntent.getBroadcast(this, requestCode, i, flags);
     }
 
+    /** Vercel server-side proxy that fetches YouTube streams via Piped/Invidious
+     * when direct YouTube clients are blocked on the device. */
+    private static final String YT_PROXY_URL = "https://private-duocall.vercel.app/api/yt?id=";
+
     /** Resolve a YouTube video ID to a direct stream on a background thread. */
     private void resolveAndPlay(final String videoId) {
         sStatus = "Loading stream...";
@@ -470,6 +471,11 @@ public class MusicService extends Service {
                     }
                 }
             }
+            // Fallback: Vercel server-side proxy (different IP, may not be blocked).
+            if (streamUrl == null) {
+                streamUrl = YT_PROXY_URL + videoId;
+                log("using Vercel proxy fallback for " + videoId);
+            }
             final String resolved = streamUrl;
             if (resolved != null && !resolved.isEmpty()) {
                 sStreamUrl = resolved;
@@ -477,7 +483,7 @@ public class MusicService extends Service {
                 sResolveRetryCount = 0;
                 mainHandler.post(() -> playDirectAudio(resolved));
             } else {
-                log("stream resolve FAILED (all clients)");
+                log("stream resolve FAILED (all clients + proxy)");
                 sStatus = "Stream blocked — retry";
                 Log.w("MusicService", "No direct stream for " + videoId);
                 mainHandler.post(() -> {
@@ -553,16 +559,7 @@ public class MusicService extends Service {
         }
         sLastVideoId = q.videoId;
         updateMeta(this, q.title, q.artist, q.thumb);
-        // Direct file URL (MP3/MP4/Drive) — play directly, skip YouTube resolver
-        if (q.url != null && !q.url.isEmpty()
-                && (q.url.startsWith("http://") || q.url.startsWith("https://"))) {
-            log("playing direct file: " + q.url.substring(Math.max(0, q.url.length() - 60)));
-            sStreamUrl = q.url;
-            sResolveRetryCount = 0;
-            playDirectAudio(q.url);
-        } else if (q.videoId != null && !q.videoId.isEmpty()) {
-            resolveAndPlay(q.videoId);
-        }
+        if (q.videoId != null && !q.videoId.isEmpty()) resolveAndPlay(q.videoId);
         notifyQueueIndexToJs(sQueueIndex);
         return true;
     }

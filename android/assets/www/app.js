@@ -445,7 +445,7 @@ const p2pStatusDot = document.getElementById("p2pStatusDot"),
   closeMusicBtn = document.getElementById("closeMusicBtn"),
   musicLeaveBtn = document.getElementById("musicLeaveBtn"),
   musicResyncBtn = document.getElementById("musicResyncBtn"),
-  musicDirectFileBtn = document.getElementById("musicDirectFileBtn"),
+
   musicSyncStatus = document.getElementById("musicSyncStatus"),
   musicPlayerFrame = document.getElementById("musicPlayerFrame"),
   musicDirectFrame = document.getElementById("musicDirectFrame"),
@@ -4154,11 +4154,9 @@ function nativeMusicMode() {
 function nativeQueueJson() {
   const arr = (music.queue || []).map((e) => ({
     videoId: String((e && e.videoId) || ""),
-    url: String((e && e.url) || ""),
     title: String((e && e.title) || "DuoCall music"),
     artist: String((e && e.channel) || "DuoCall Listen Together"),
     thumb: String((e && e.thumb) || ""),
-    source: String((e && e.source) || ""),
   }));
   return JSON.stringify({
     index: Math.max(0, Number(music.index) || 0),
@@ -7642,62 +7640,6 @@ async function searchYouTube(e) {
   } catch (e) {}
   return a;
 }
-/* ── Direct file / Google Drive audio-video ──
- * Aap koi bhi direct MP3/MP4 link ya Google Drive file ID paste kar sakte hain.
- * YouTube par depend nahi karta — ExoPlayer/MediaPlayer directly stream karega,
- * isliye screen-off aur lock-screen controls kaam karenge. */
-function driveIdToDownloadUrl(input) {
-  const s = String(input || "").trim();
-  if (!s) return "";
-  // Already a direct URL
-  if (/^https?:\/\//i.test(s)) return s;
-  // Extract file ID from common Drive share links
-  const m = s.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  const id = m ? m[1] : s;
-  if (/^[a-zA-Z0-9_-]{20,}$/.test(id)) {
-    return "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
-  }
-  return s;
-}
-function addDirectFile(url, title, thumb) {
-  try {
-    const finalUrl = driveIdToDownloadUrl(url);
-    if (!finalUrl) return void showToast("Koi valid link nahi diya");
-    const item = normalizeMusicItem({
-      id: "direct_" + Date.now(),
-      url: finalUrl,
-      title: String(title || "Direct file").slice(0, 140),
-      thumb: String(thumb || ""),
-      addedByRole: config.myRole,
-      ts: Date.now(),
-    });
-    if (!item) return void showToast("Direct file add nahi ho paya");
-    if (music.queue.some((e) => e.url === item.url))
-      return void showToast("Ye file already queue me hai");
-    if (music.queue.length >= 50) return void showToast("Queue full hai");
-    const n = 0 === music.queue.length;
-    setMusicActivated();
-    hideMusicTapPrompt();
-    music.queue.push(item);
-    sendMusic({ type: "music-add", item: item, updatedAt: Date.now() });
-    music.updatedAt = Date.now();
-    music.index < 0 && (music.index = 0);
-    saveMusicState();
-    renderMusicQueue();
-    updateMusicNowPlaying();
-    updateMusicPlayUI();
-    updateMusicSyncStatus();
-    showToast("Direct file queue me add ho gaya");
-    // Tell native service to play this direct URL (skips YouTube resolver entirely)
-    try {
-      const nt = window.DuoCallNative;
-      if (nt && "function" == typeof nt.startDirectAudio)
-        nt.startDirectAudio(finalUrl);
-    } catch (e) {}
-    n && loadMusicIndex(0, { autoplay: !0, localGesture: !0, broadcast: !0 });
-  } catch (e) {}
-}
-
 async function addMusicVideoById(e, t, a) {
   try {
     const i = String(e || "");
@@ -8563,25 +8505,6 @@ function loadDirectForItem(e, t) {
   const a = t || {},
     i = !!a.autoplay,
     n = Math.max(0, Number(a.start) || 0);
-  // Native-only mode: send direct URL to ExoPlayer/MediaPlayer, skip HTML5 audio entirely.
-  if (nativeMusicMode()) {
-    const nt = window.DuoCallNative;
-    if (nt && "function" == typeof nt.startDirectAudio) {
-      nt.startDirectAudio(e.url);
-      nt.setMusicActive && nt.setMusicActive(!0);
-      syncNativeMusicQueue();
-      music.playing = i;
-      music.bgIntent = i;
-      music.baseTime = n;
-      music.baseTs = Date.now();
-      music.currentLoadedId = musicItemKey(e);
-      updateMusicPlayUI();
-      updateMusicSyncStatus();
-      notifyNativeMusicMeta();
-      saveMusicState();
-      return;
-    }
-  }
   const c = ensureDirectMediaElement();
   if (!c) return;
   if (music.playerReady && music.player)
@@ -10831,12 +10754,6 @@ function skipMusicSeconds(e) {
   musicResyncBtn.addEventListener("click", () => {
     requestMusicResync("manual");
   }),
-  musicDirectFileBtn.addEventListener("click", () => {
-    const input = prompt("Direct MP3/MP4 link ya Google Drive file ID paste karo:\n(Udaharan: https://.../song.mp3 ya Drive ka file ID)");
-    if (input && input.trim()) {
-      addDirectFile(input.trim(), "", "");
-    }
-  }),
   musicPlayBtn.addEventListener("click", toggleMusicPlayback),
   musicPrevBtn.addEventListener("click", () => musicNext(!0)),
   musicNextBtn.addEventListener("click", () => musicNext(!1)),
@@ -11332,7 +11249,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=147")
+          .register("./sw.js?v=148")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
