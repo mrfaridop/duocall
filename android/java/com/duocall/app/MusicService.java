@@ -302,7 +302,7 @@ public class MusicService extends Service {
                     updatePlaybackState(PlaybackState.STATE_ERROR);
                     mainHandler.post(() -> {
                         refreshNotification();
-                        if (sLastVideoId != null && sResolveRetryCount < 3) {
+                        if (sLastVideoId != null && sResolveRetryCount < 6) {
                             sResolveRetryCount++;
                             mainHandler.postDelayed(
                                     () -> resolveAndPlay(sLastVideoId), 2500);
@@ -453,15 +453,16 @@ public class MusicService extends Service {
         mainHandler.post(this::refreshNotification);
         resolverExecutor.execute(() -> {
             String streamUrl = null;
-            for (int attempt = 0; attempt < 2 && streamUrl == null; attempt++) {
+            // Try all YouTube clients (ANDROID -> IOS -> VR) twice with short delay.
+            for (int attempt = 0; attempt < 3 && streamUrl == null; attempt++) {
                 try {
                     streamUrl = youTubeServer.getAudioStreamUrl(videoId);
                 } catch (Throwable t) {
                     Log.e("MusicService", "stream resolve failed", t);
                 }
-                if (streamUrl == null && attempt == 0) {
+                if (streamUrl == null && attempt < 2) {
                     try {
-                        Thread.sleep(1200);
+                        Thread.sleep(1500);
                     } catch (InterruptedException ignored) {
                     }
                 }
@@ -470,18 +471,20 @@ public class MusicService extends Service {
             if (resolved != null && !resolved.isEmpty()) {
                 sStreamUrl = resolved;
                 log("stream resolved: " + resolved.substring(Math.max(0, resolved.length() - 60)));
+                sResolveRetryCount = 0;
                 mainHandler.post(() -> playDirectAudio(resolved));
             } else {
-                log("stream resolve FAILED");
+                log("stream resolve FAILED (all clients)");
                 sStatus = "Stream blocked — retry";
                 Log.w("MusicService", "No direct stream for " + videoId);
                 mainHandler.post(() -> {
                     refreshNotification();
-                    if (sResolveRetryCount < 3) {
+                    if (sResolveRetryCount < 6) {
                         sResolveRetryCount++;
-                        mainHandler.postDelayed(() -> resolveAndPlay(videoId), 4000);
+                        long backoffMs = 4000 + (sResolveRetryCount * 3000); // 7s, 10s, 13s...
+                        mainHandler.postDelayed(() -> resolveAndPlay(videoId), backoffMs);
                     } else {
-                        sStatus = "Stream unavailable — next try karo";
+                        sStatus = "Stream unavailable — Retry stream";
                         refreshNotification();
                     }
                 });

@@ -1,11 +1,11 @@
-const CACHE_NAME = 'duocall-v193-debug-logs';
+const CACHE_NAME = 'duocall-v194-multi-client';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=143',
+  './app.js?v=144',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',

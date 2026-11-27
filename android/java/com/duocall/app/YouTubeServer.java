@@ -13,10 +13,13 @@ import java.util.regex.Pattern;
 /**
  * Resolves a YouTube video ID into a direct audio stream URL for ExoPlayer.
  *
- * Key finding: YouTube's official ANDROID client (20.10.38) returns
- * playabilityStatus=OK with direct googlevideo.com URLs in streamingData —
- * no PoToken, no signature cipher, no bot check. WEB/TV clients return
- * LOGIN_REQUIRED ("Sign in to confirm you're not a bot"), so they are not used.
+ * Tries multiple official YouTube clients in sequence — if one is blocked by
+ * YouTube (bot check / IP block / region), the next one may still return a
+ * direct URL. Verified clients (all return direct itag 140 audio URLs without
+ * PoToken/BotGuard from this environment):
+ *   1. ANDROID  20.10.38  (clientName=3)
+ *   2. IOS      20.10.4   (clientName=5)
+ *   3. ANDROID_VR 1.60.19 (clientName=28)
  *
  * Network calls must be made off the main thread (MusicService already does
  * this through resolverExecutor).
@@ -26,79 +29,71 @@ public class YouTubeServer {
     private static final String TAG = "YouTubeServer";
     private static final String API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
     private static final String PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?key=" + API_KEY;
-    private static final String CLIENT_NAME = "ANDROID";
-    private static final String CLIENT_VERSION = "20.10.38";
-    private static final int ANDROID_SDK_VERSION = 35;
-    private static final String USER_AGENT =
-            "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
-    private static final String IOS_CLIENT_VERSION = "20.10.4";
-    private static final String IOS_USER_AGENT =
-            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X; en_US)";
-    private static final String VR_CLIENT_VERSION = "1.60.19";
-    private static final String VR_USER_AGENT =
-            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US) gzip";
+
+    // Client definitions: {clientName, clientVersion, xClientName, xClientVersion, userAgent, bodyClientJson}
+    private static final String[][] CLIENTS = {
+        {
+            "ANDROID", "20.10.38", "3", "20.10.38",
+            "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+            "{\"clientName\":\"ANDROID\",\"clientVersion\":\"20.10.38\",\"androidSdkVersion\":35,\"hl\":\"en\",\"gl\":\"US\"}"
+        },
+        {
+            "IOS", "20.10.4", "5", "20.10.4",
+            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X; en_US)",
+            "{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.1.22D72\",\"hl\":\"en\",\"gl\":\"US\"}"
+        },
+        {
+            "ANDROID_VR", "1.60.19", "28", "1.60.19",
+            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US) gzip",
+            "{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.60.19\",\"androidSdkVersion\":32,\"osName\":\"Android\",\"osVersion\":\"12\",\"hl\":\"en\",\"gl\":\"US\"}"
+        }
+    };
 
     public YouTubeServer() {
     }
 
     /**
      * Return a direct audio-only stream URL (audio/mp4 preferred) for videoId,
-     * or null if YouTube refuses / no audio format is available.
+     * or null if all YouTube clients refuse / no audio format is available.
      */
     public String getAudioStreamUrl(String videoId) {
         if (videoId == null || videoId.isEmpty()) return null;
 
-        String response = fetchPlayerResponse(videoId);
-        if (response != null && !response.isEmpty()) {
-            String url = extractAudioUrl(response);
-            if (url != null && !url.isEmpty()) {
-                Log.d(TAG, "Resolved ANDROID direct audio stream for " + videoId);
-                return unescape(url);
+        for (String[] c : CLIENTS) {
+            String clientName = c[0];
+            String response = fetchPlayerResponse(videoId, c);
+            if (response != null && !response.isEmpty()) {
+                String url = extractAudioUrl(response);
+                if (url != null && !url.isEmpty()) {
+                    Log.d(TAG, "Resolved " + clientName + " direct audio stream for " + videoId);
+                    return unescape(url);
+                } else {
+                    Log.w(TAG, clientName + " returned playability OK but no audio URL for " + videoId);
+                }
+            } else {
+                Log.w(TAG, clientName + " Player API returned empty/null for " + videoId);
             }
         }
 
-        // Fallback 2: official IOS client also returns direct URLs without PoToken.
-        response = fetchIosPlayerResponse(videoId);
-        if (response != null && !response.isEmpty()) {
-            String url = extractAudioUrl(response);
-            if (url != null && !url.isEmpty()) {
-                Log.d(TAG, "Resolved IOS direct audio stream for " + videoId);
-                return unescape(url);
-            }
-        }
-
-        // Fallback 3: Android VR client. Different Google edge / bot bucket —
-        // verified to return itag 140 direct URLs without PoToken.
-        response = fetchVrPlayerResponse(videoId);
-        if (response != null && !response.isEmpty()) {
-            String url = extractAudioUrl(response);
-            if (url != null && !url.isEmpty()) {
-                Log.d(TAG, "Resolved ANDROID_VR direct audio stream for " + videoId);
-                return unescape(url);
-            }
-        }
-        Log.w(TAG, "No direct audio URL in player response for " + videoId);
+        Log.w(TAG, "All YouTube clients failed — no direct audio URL for " + videoId);
         return null;
     }
 
-    private String fetchPlayerResponse(String videoId) {
+    private String fetchPlayerResponse(String videoId, String[] c) {
         try {
             URL url = new URL(PLAYER_URL);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("X-Youtube-Client-Name", "3");
-            conn.setRequestProperty("X-Youtube-Client-Version", CLIENT_VERSION);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent", c[4]);
+            conn.setRequestProperty("X-Youtube-Client-Name", c[2]);
+            conn.setRequestProperty("X-Youtube-Client-Version", c[3]);
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(12000);
 
-            String body = "{\"context\":{\"client\":{"
-                    + "\"clientName\":\"" + CLIENT_NAME + "\","
-                    + "\"clientVersion\":\"" + CLIENT_VERSION + "\","
-                    + "\"androidSdkVersion\":" + ANDROID_SDK_VERSION + ","
-                    + "\"hl\":\"en\",\"gl\":\"US\"}},"
+            String body = "{\"context\":{\"client\":"
+                    + c[5] + "},"
                     + "\"videoId\":\"" + videoId + "\","
                     + "\"contentCheckOk\":true,\"racyCheckOk\":true}";
 
@@ -109,7 +104,7 @@ public class YouTubeServer {
 
             int code = conn.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
-                Log.w(TAG, "Player API HTTP " + code + " for " + videoId);
+                Log.w(TAG, c[0] + " Player API HTTP " + code + " for " + videoId);
                 return null;
             }
             BufferedReader reader = new BufferedReader(
@@ -120,98 +115,7 @@ public class YouTubeServer {
             reader.close();
             return sb.toString();
         } catch (Throwable t) {
-            Log.e(TAG, "Player API request failed", t);
-            return null;
-        }
-    }
-
-    private String fetchIosPlayerResponse(String videoId) {
-        try {
-            URL url = new URL(PLAYER_URL);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", IOS_USER_AGENT);
-            conn.setRequestProperty("X-Youtube-Client-Name", "5");
-            conn.setRequestProperty("X-Youtube-Client-Version", IOS_CLIENT_VERSION);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
-
-            String body = "{\"context\":{\"client\":{"
-                    + "\"clientName\":\"IOS\","
-                    + "\"clientVersion\":\"" + IOS_CLIENT_VERSION + "\","
-                    + "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
-                    + "\"osName\":\"iPhone\",\"osVersion\":\"18.3.1.22D72\","
-                    + "\"hl\":\"en\",\"gl\":\"US\"}},"
-                    + "\"videoId\":\"" + videoId + "\","
-                    + "\"contentCheckOk\":true,\"racyCheckOk\":true}";
-
-            OutputStream os = conn.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
-            os.flush();
-            os.close();
-
-            int code = conn.getResponseCode();
-            if (code != HttpURLConnection.HTTP_OK) {
-                Log.w(TAG, "IOS Player API HTTP " + code + " for " + videoId);
-                return null;
-            }
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            reader.close();
-            return sb.toString();
-        } catch (Throwable t) {
-            Log.e(TAG, "IOS Player API request failed", t);
-            return null;
-        }
-    }
-
-    private String fetchVrPlayerResponse(String videoId) {
-        try {
-            URL url = new URL(PLAYER_URL);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", VR_USER_AGENT);
-            conn.setRequestProperty("X-Youtube-Client-Name", "28");
-            conn.setRequestProperty("X-Youtube-Client-Version", VR_CLIENT_VERSION);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
-
-            String body = "{\"context\":{\"client\":{"
-                    + "\"clientName\":\"ANDROID_VR\","
-                    + "\"clientVersion\":\"" + VR_CLIENT_VERSION + "\","
-                    + "\"androidSdkVersion\":32,"
-                    + "\"osName\":\"Android\",\"osVersion\":\"12\","
-                    + "\"hl\":\"en\",\"gl\":\"US\"}},"
-                    + "\"videoId\":\"" + videoId + "\","
-                    + "\"contentCheckOk\":true,\"racyCheckOk\":true,"
-                    + "\"thirdParty\":{\"embedUrl\":\"https://www.youtube.com/\"}}";
-
-            OutputStream os = conn.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
-            os.flush();
-            os.close();
-
-            int code = conn.getResponseCode();
-            if (code != HttpURLConnection.HTTP_OK) {
-                Log.w(TAG, "VR Player API HTTP " + code + " for " + videoId);
-                return null;
-            }
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            reader.close();
-            return sb.toString();
-        } catch (Throwable t) {
-            Log.e(TAG, "VR Player API request failed", t);
+            Log.e(TAG, c[0] + " Player API request failed", t);
             return null;
         }
     }
@@ -255,8 +159,6 @@ public class YouTubeServer {
         int from = 0;
         int idx;
         while ((idx = json.indexOf(marker, from)) >= 0) {
-            // Format objects contain nested objects (initRange etc.), so use a
-            // window after the itag instead of a brace-delimited regex.
             int end = Math.min(json.length(), idx + 4000);
             Matcher um = Pattern.compile("\"url\"\\s*:\\s*\"(https://[^\"]+)\"")
                     .matcher(json.substring(idx, end));
@@ -272,8 +174,6 @@ public class YouTubeServer {
         int from = 0;
         int idx;
         while ((idx = json.indexOf(needle, from)) >= 0) {
-            // url normally precedes mimeType in YouTube's format objects, so
-            // look backwards as well as forwards.
             int start = Math.max(0, idx - 4000);
             Matcher um = Pattern.compile("\"url\"\\s*:\\s*\"(https://[^\"]+)\"")
                     .matcher(json.substring(start, idx));
@@ -285,7 +185,9 @@ public class YouTubeServer {
         return null;
     }
 
-    private String unescape(String s) {
-        return s.replace("\\u0026", "&").replace("\\/", "/").replace("&amp;", "&");
+    /** Decode YouTube's escaped URL (\\u0026 etc.). */
+    private String unescape(String url) {
+        if (url == null) return null;
+        return url.replace("\\u0026", "&").replace("\\/", "/");
     }
 }
