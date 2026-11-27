@@ -447,9 +447,11 @@ public class MusicService extends Service {
         return PendingIntent.getBroadcast(this, requestCode, i, flags);
     }
 
-    /** Vercel server-side proxy that fetches YouTube streams via Piped/Invidious
-     * when direct YouTube clients are blocked on the device. */
-    private static final String YT_PROXY_URL = "https://private-duocall.vercel.app/api/yt?id=";
+    /** Vercel server-side URL resolver that returns a direct googlevideo.com/Piped
+     * stream URL when direct YouTube clients are blocked on the device.
+     * The client connects directly to the returned URL (no Vercel byte proxying,
+     * so Vercel IP is not rate-limited by Google). */
+    private static final String YT_PROXY_URL = "https://private-duocall.vercel.app/api/yt-direct?id=";
 
     /** Resolve a YouTube video ID to a direct stream on a background thread. */
     private void resolveAndPlay(final String videoId) {

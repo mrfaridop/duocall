@@ -1,11 +1,11 @@
-const CACHE_NAME = 'duocall-v196-direct-file';
+const CACHE_NAME = 'duocall-v197-no-drive';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=146',
+  './app.js?v=147',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
