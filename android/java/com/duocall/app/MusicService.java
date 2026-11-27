@@ -39,6 +39,19 @@ public class MusicService extends Service {
     private static volatile MusicService sInstance;
     private static String sTitle = "DuoCall music";
     private static String sArtist = "Screen off pe music chal raha hai";
+    private static volatile String sLastVideoId = null;
+
+    /** True while ExoPlayer is actually outputting audio (used to stop JS from killing the service). */
+    public static boolean isNativePlaying() {
+        MusicService svc = sInstance;
+        return svc != null && svc.exoPlayer != null && svc.exoPlayer.isPlaying();
+    }
+
+    /** Pause native playback when the user explicitly pauses in the UI. */
+    public static void pauseNativeAudio() {
+        MusicService svc = sInstance;
+        if (svc != null) svc.pauseDirectAudio();
+    }
 
     private PowerManager.WakeLock wakeLock;
 
@@ -160,34 +173,30 @@ public class MusicService extends Service {
             if (action != null) {
                 switch (action) {
                     case "play_direct":
+                        if (videoId != null) sLastVideoId = videoId;
                         if (url != null) {
                             playDirectAudio(url);
                         } else if (videoId != null) {
-                            // Resolve YouTube stream off the main thread, then
-                            // hand the direct URL to ExoPlayer on the main thread.
-                            final String vid = videoId;
-                            resolverExecutor.execute(() -> {
-                                final String streamUrl;
-                                try {
-                                    streamUrl = youTubeServer.getAudioStreamUrl(vid);
-                                } catch (Throwable t) {
-                                    Log.e("MusicService", "stream resolve failed", t);
-                                    return;
-                                }
-                                if (streamUrl != null && !streamUrl.isEmpty()) {
-                                    mainHandler.post(() -> playDirectAudio(streamUrl));
-                                } else {
-                                    Log.w("MusicService", "No direct stream for " + vid
-                                            + " — headless WebView will continue");
-                                }
-                            });
+                            resolveAndPlay(videoId);
+                        }
+                        break;
+                    case "resume_direct":
+                        if (currentStreamUrl != null || url != null) {
+                            playDirectAudio(url);
+                        } else if (sLastVideoId != null) {
+                            resolveAndPlay(sLastVideoId);
+                        } else {
+                            playDirectAudio(null);
                         }
                         break;
                     case "pause_direct":
                         pauseDirectAudio();
                         break;
-                    case "resume_direct":
-                        playDirectAudio(null);
+                    case "next_direct":
+                        notifyNext();
+                        break;
+                    case "prev_direct":
+                        notifyPrev();
                         break;
                     case "stop_direct":
                         stopDirectAudio();
@@ -261,6 +270,25 @@ public class MusicService extends Service {
         Intent i = new Intent(this, MusicActionReceiver.class);
         i.putExtra("action", action);
         return PendingIntent.getBroadcast(this, requestCode, i, flags);
+    }
+
+    /** Resolve a YouTube video ID to a direct stream on a background thread. */
+    private void resolveAndPlay(final String videoId) {
+        resolverExecutor.execute(() -> {
+            final String streamUrl;
+            try {
+                streamUrl = youTubeServer.getAudioStreamUrl(videoId);
+            } catch (Throwable t) {
+                Log.e("MusicService", "stream resolve failed", t);
+                return;
+            }
+            if (streamUrl != null && !streamUrl.isEmpty()) {
+                final String resolved = streamUrl;
+                mainHandler.post(() -> playDirectAudio(resolved));
+            } else {
+                Log.w("MusicService", "No direct stream for " + videoId);
+            }
+        });
     }
 
     /** Start (or resume) ExoPlayer on the direct stream URL. */

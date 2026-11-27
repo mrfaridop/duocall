@@ -1579,6 +1579,7 @@ public class MainActivity extends Activity {
                                 startService(svc);
                             }
                         } else {
+                            MusicService.pauseNativeAudio();
                             stopService(svc);
                         }
                     } catch (Throwable ignored) {

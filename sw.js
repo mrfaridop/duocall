@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v186-android-client';
+const CACHE_NAME = 'duocall-v187-native-controls';
 const CORE_ASSETS = [
   './',
   './index.html',
