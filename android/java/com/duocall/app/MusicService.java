@@ -16,8 +16,6 @@ import android.os.PowerManager;
 import android.util.Log;
 
 import java.io.IOException;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Foreground service for YouTube/radio playback. Keeps the WebView process
@@ -43,10 +41,13 @@ public class MusicService extends Service {
 
     private PowerManager.WakeLock wakeLock;
 
-    // MediaPlayer for direct audio stream playback (Option B)
+    // MediaPlayer for direct audio stream playback (Option B - YouTube direct stream)
     private MediaPlayer mediaPlayer;
     private String currentAudioUrl = null;
     private boolean isMediaPlayerPlaying = false;
+
+    // YouTube server for extracting direct audio URLs
+    private YouTubeServer youTubeServer;
 
     /** Called from the WebView bridge; only refreshes text, never touches playback. */
     public static void updateMeta(android.content.Context context, String title, String artist) {
@@ -68,6 +69,7 @@ public class MusicService extends Service {
     public void onCreate() {
         super.onCreate();
         sInstance = this;
+        youTubeServer = new YouTubeServer();
         Notifications.ensureChannels(this);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null) {
@@ -85,11 +87,18 @@ public class MusicService extends Service {
         if (intent != null) {
             String action = intent.getStringExtra("action");
             String url = intent.getStringExtra("audio_url");
+            String videoId = intent.getStringExtra("video_id");
             if (action != null) {
                 switch (action) {
                     case "play_direct":
                         if (url != null) {
                             startDirectAudio(url);
+                        } else if (videoId != null) {
+                            // Extract audio stream URL from YouTube video ID
+                            String streamUrl = youTubeServer.getAudioStreamUrl(videoId);
+                            if (streamUrl != null) {
+                                startDirectAudio(streamUrl);
+                            }
                         }
                         break;
                     case "pause_direct":
@@ -172,7 +181,7 @@ public class MusicService extends Service {
 
     /**
      * Start direct audio playback using MediaPlayer (Option B).
-     * Works on lock screen without WebView.
+     * Plays on lock screen without WebView.
      */
     private void startDirectAudio(String url) {
         stopDirectAudio();
@@ -189,7 +198,7 @@ public class MusicService extends Service {
             mediaPlayer.setOnPreparedListener(mp -> {
                 mp.start();
                 isMediaPlayerPlaying = true;
-                Log.d("MusicService", "Direct audio started playing");
+                Log.d("MusicService", "Direct audio started playing: " + url);
             });
             mediaPlayer.setOnCompletionListener(mp -> {
                 isMediaPlayerPlaying = false;
@@ -223,67 +232,6 @@ public class MusicService extends Service {
         }
         isMediaPlayerPlaying = false;
         currentAudioUrl = null;
-    }
-
-    /**
-     * Extract YouTube audio stream URL from embed page HTML.
-     * Looks for url_encoded_fmt_stream_map in the page.
-     */
-    public static String extractYouTubeAudioUrl(String html) {
-        if (html == null || html.isEmpty()) return null;
-        try {
-            // Try to find url_encoded_fmt_stream_map
-            Pattern pattern = Pattern.compile("url_encoded_fmt_stream_map\"?:\\s*\"([^\"]+)\"");
-            Matcher matcher = pattern.matcher(html);
-            if (matcher.find()) {
-                String streamMap = matcher.group(1);
-                // URL decode the stream map
-                streamMap = java.net.URLDecoder.decode(streamMap, "UTF-8");
-                // Find the first audio-only or combined stream
-                String[] streams = streamMap.split(",");
-                for (String stream : streams) {
-                    String[] params = stream.split("&");
-                    String url = null;
-                    String type = null;
-                    String quality = null;
-                    for (String param : params) {
-                        String[] kv = param.split("=", 2);
-                        if (kv.length == 2) {
-                            switch (kv[0]) {
-                                case "url":
-                                    url = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                                    break;
-                                case "type":
-                                    type = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                                    break;
-                                case "quality":
-                                    quality = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                                    break;
-                            }
-                        }
-                    }
-                    if (url != null && type != null) {
-                        // Prefer audio-only or webm/mp4
-                        if (type.contains("audio") || type.contains("webm") || type.contains("mp4")) {
-                            return url;
-                        }
-                    }
-                }
-                // If no specific audio found, return first URL
-                if (streams.length > 0) {
-                    String[] params = streams[0].split("&");
-                    for (String param : params) {
-                        String[] kv = param.split("=", 2);
-                        if (kv.length == 2 && kv[0].equals("url")) {
-                            return java.net.URLDecoder.decode(kv[1], "UTF-8");
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e("MusicService", "Failed to extract YouTube audio URL", e);
-        }
-        return null;
     }
 
     @Override
