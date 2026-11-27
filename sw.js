@@ -1,11 +1,11 @@
-const CACHE_NAME = 'duocall-v190-audio-fix';
+const CACHE_NAME = 'duocall-v191-vr-fallback';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=140',
+  './app.js?v=141',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',

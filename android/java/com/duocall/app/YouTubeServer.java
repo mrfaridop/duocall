@@ -34,6 +34,9 @@ public class YouTubeServer {
     private static final String IOS_CLIENT_VERSION = "20.10.4";
     private static final String IOS_USER_AGENT =
             "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X; en_US)";
+    private static final String VR_CLIENT_VERSION = "1.60.19";
+    private static final String VR_USER_AGENT =
+            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US) gzip";
 
     public YouTubeServer() {
     }
@@ -54,12 +57,23 @@ public class YouTubeServer {
             }
         }
 
-        // Fallback: official IOS client also returns direct URLs without PoToken.
+        // Fallback 2: official IOS client also returns direct URLs without PoToken.
         response = fetchIosPlayerResponse(videoId);
         if (response != null && !response.isEmpty()) {
             String url = extractAudioUrl(response);
             if (url != null && !url.isEmpty()) {
                 Log.d(TAG, "Resolved IOS direct audio stream for " + videoId);
+                return unescape(url);
+            }
+        }
+
+        // Fallback 3: Android VR client. Different Google edge / bot bucket —
+        // verified to return itag 140 direct URLs without PoToken.
+        response = fetchVrPlayerResponse(videoId);
+        if (response != null && !response.isEmpty()) {
+            String url = extractAudioUrl(response);
+            if (url != null && !url.isEmpty()) {
+                Log.d(TAG, "Resolved ANDROID_VR direct audio stream for " + videoId);
                 return unescape(url);
             }
         }
@@ -152,6 +166,52 @@ public class YouTubeServer {
             return sb.toString();
         } catch (Throwable t) {
             Log.e(TAG, "IOS Player API request failed", t);
+            return null;
+        }
+    }
+
+    private String fetchVrPlayerResponse(String videoId) {
+        try {
+            URL url = new URL(PLAYER_URL);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", VR_USER_AGENT);
+            conn.setRequestProperty("X-Youtube-Client-Name", "28");
+            conn.setRequestProperty("X-Youtube-Client-Version", VR_CLIENT_VERSION);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+
+            String body = "{\"context\":{\"client\":{"
+                    + "\"clientName\":\"ANDROID_VR\","
+                    + "\"clientVersion\":\"" + VR_CLIENT_VERSION + "\","
+                    + "\"androidSdkVersion\":32,"
+                    + "\"osName\":\"Android\",\"osVersion\":\"12\","
+                    + "\"hl\":\"en\",\"gl\":\"US\"}},"
+                    + "\"videoId\":\"" + videoId + "\","
+                    + "\"contentCheckOk\":true,\"racyCheckOk\":true,"
+                    + "\"thirdParty\":{\"embedUrl\":\"https://www.youtube.com/\"}}";
+
+            OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.flush();
+            os.close();
+
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                Log.w(TAG, "VR Player API HTTP " + code + " for " + videoId);
+                return null;
+            }
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line);
+            reader.close();
+            return sb.toString();
+        } catch (Throwable t) {
+            Log.e(TAG, "VR Player API request failed", t);
             return null;
         }
     }

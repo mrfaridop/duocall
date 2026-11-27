@@ -29,6 +29,8 @@ public class MusicActionReceiver extends BroadcastReceiver {
                 svc.putExtra("action", "next_direct");
             } else if ("prev".equals(action)) {
                 svc.putExtra("action", "prev_direct");
+            } else if ("retry".equals(action)) {
+                svc.putExtra("action", "retry_direct");
             } else {
                 return;
             }

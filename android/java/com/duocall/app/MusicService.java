@@ -297,6 +297,10 @@ public class MusicService extends Service {
                     case "prev_direct":
                         if (!advanceNativeQueue(-1)) notifyPrev();
                         break;
+                    case "retry_direct":
+                        sResolveRetryCount = 0;
+                        if (sLastVideoId != null) resolveAndPlay(sLastVideoId);
+                        break;
                     case "stop_direct":
                         stopDirectAudio();
                         break;
@@ -351,6 +355,7 @@ public class MusicService extends Service {
         PendingIntent pausePi = actionPi("pause", 31, piFlags);
         PendingIntent playPi = actionPi("play", 32, piFlags);
         PendingIntent nextPi = actionPi("next", 34, piFlags);
+        PendingIntent retryPi = actionPi("retry", 35, piFlags);
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -377,7 +382,9 @@ public class MusicService extends Service {
                 .addAction(new Notification.Action.Builder(
                         android.R.drawable.ic_media_pause, "", pausePi).build())
                 .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_media_next, "", nextPi).build());
+                        android.R.drawable.ic_media_next, "", nextPi).build())
+                .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_popup_sync, "Retry stream", retryPi).build());
         return b.build();
     }
 
