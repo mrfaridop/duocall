@@ -29,6 +29,7 @@ public class YouTubeServer {
     private static final String TAG = "YouTubeServer";
     private static final String API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
     private static final String PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?key=" + API_KEY;
+    private static final String PLAYER_URL_GAPI = "https://youtubei.googleapis.com/youtubei/v1/player?key=" + API_KEY;
 
     // Client definitions: {clientName, clientVersion, xClientName, xClientVersion, userAgent, bodyClientJson}
     private static final String[][] CLIENTS = {
@@ -59,29 +60,32 @@ public class YouTubeServer {
     public String getAudioStreamUrl(String videoId) {
         if (videoId == null || videoId.isEmpty()) return null;
 
-        for (String[] c : CLIENTS) {
-            String clientName = c[0];
-            String response = fetchPlayerResponse(videoId, c);
-            if (response != null && !response.isEmpty()) {
-                String url = extractAudioUrl(response);
-                if (url != null && !url.isEmpty()) {
-                    Log.d(TAG, "Resolved " + clientName + " direct audio stream for " + videoId);
-                    return unescape(url);
+        String[] domains = {PLAYER_URL, PLAYER_URL_GAPI};
+        for (String domain : domains) {
+            for (String[] c : CLIENTS) {
+                String clientName = c[0];
+                String response = fetchPlayerResponse(videoId, domain, c);
+                if (response != null && !response.isEmpty()) {
+                    String url = extractAudioUrl(response);
+                    if (url != null && !url.isEmpty()) {
+                        Log.d(TAG, "Resolved " + clientName + " (" + domain + ") direct audio stream for " + videoId);
+                        return unescape(url);
+                    } else {
+                        Log.w(TAG, clientName + " returned playability OK but no audio URL for " + videoId);
+                    }
                 } else {
-                    Log.w(TAG, clientName + " returned playability OK but no audio URL for " + videoId);
+                    Log.w(TAG, clientName + " (" + domain + ") Player API returned empty/null for " + videoId);
                 }
-            } else {
-                Log.w(TAG, clientName + " Player API returned empty/null for " + videoId);
             }
         }
 
-        Log.w(TAG, "All YouTube clients failed — no direct audio URL for " + videoId);
+        Log.w(TAG, "All YouTube clients/domains failed — no direct audio URL for " + videoId);
         return null;
     }
 
-    private String fetchPlayerResponse(String videoId, String[] c) {
+    private String fetchPlayerResponse(String videoId, String domain, String[] c) {
         try {
-            URL url = new URL(PLAYER_URL);
+            URL url = new URL(domain);
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
@@ -104,7 +108,7 @@ public class YouTubeServer {
 
             int code = conn.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
-                Log.w(TAG, c[0] + " Player API HTTP " + code + " for " + videoId);
+                Log.w(TAG, c[0] + " (" + domain + ") Player API HTTP " + code + " for " + videoId);
                 return null;
             }
             BufferedReader reader = new BufferedReader(
@@ -115,7 +119,7 @@ public class YouTubeServer {
             reader.close();
             return sb.toString();
         } catch (Throwable t) {
-            Log.e(TAG, c[0] + " Player API request failed", t);
+            Log.e(TAG, c[0] + " (" + domain + ") Player API request failed", t);
             return null;
         }
     }
