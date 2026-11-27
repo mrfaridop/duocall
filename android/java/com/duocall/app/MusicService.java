@@ -50,6 +50,11 @@ public class MusicService extends Service {
     private static String sArtist = "Screen off pe music chal raha hai";
     private static volatile String sLastVideoId = null;
     private static volatile Bitmap sArtwork = null;
+    private static volatile String sArtworkUrl = null;
+    private static volatile String sStatus = "Loading stream...";
+    private static volatile int sResolveRetryCount = 0;
+    private static volatile int sVolume = 100;
+    private static volatile boolean sMuted = false;
     private static final List<QueueItem> sQueue = new ArrayList<>();
     private static volatile int sQueueIndex = 0;
 
@@ -126,8 +131,10 @@ public class MusicService extends Service {
     private MediaSession mediaSession;
     private String currentStreamUrl = null;
 
-    // YouTube stream resolution (network) must never run on the main thread.
+    // Stream resolution and artwork are separate so a slow thumbnail can never
+    // block the audio stream from starting.
     private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private YouTubeServer youTubeServer;
 
@@ -143,8 +150,13 @@ public class MusicService extends Service {
                 ? "Screen off pe music chal raha hai"
                 : artist.trim();
         if (artworkUrl != null && !artworkUrl.trim().isEmpty()) {
+            String u = artworkUrl.trim();
+            if (!u.equals(sArtworkUrl)) {
+                sArtworkUrl = u;
+                sArtwork = null;
+            }
             MusicService svc = sInstance;
-            if (svc != null) svc.loadArtwork(artworkUrl.trim());
+            if (svc != null) svc.loadArtwork(u);
         }
         MusicService svc = sInstance;
         if (svc != null) {
@@ -233,7 +245,16 @@ public class MusicService extends Service {
                 @Override
                 public void onPlayerError(androidx.media3.common.PlaybackException error) {
                     Log.e("MusicService", "ExoPlayer error", error);
+                    sStatus = "Playback error — retry";
                     updatePlaybackState(PlaybackState.STATE_ERROR);
+                    mainHandler.post(() -> {
+                        refreshNotification();
+                        if (sLastVideoId != null && sResolveRetryCount < 3) {
+                            sResolveRetryCount++;
+                            mainHandler.postDelayed(
+                                    () -> resolveAndPlay(sLastVideoId), 2500);
+                        }
+                    });
                 }
             });
         } catch (Throwable t) {
@@ -251,6 +272,7 @@ public class MusicService extends Service {
                 switch (action) {
                     case "play_direct":
                         if (videoId != null) sLastVideoId = videoId;
+                        sResolveRetryCount = 0;
                         if (url != null) {
                             playDirectAudio(url);
                         } else if (videoId != null) {
@@ -342,7 +364,7 @@ public class MusicService extends Service {
             style.setMediaSession(mediaSession.getSessionToken());
         }
         b.setContentTitle(sTitle)
-                .setContentText(sArtist)
+                .setContentText(sArtist + " • " + sStatus)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(true)
                 .setLargeIcon(sArtwork)
@@ -367,31 +389,62 @@ public class MusicService extends Service {
 
     /** Resolve a YouTube video ID to a direct stream on a background thread. */
     private void resolveAndPlay(final String videoId) {
+        sStatus = "Loading stream...";
+        mainHandler.post(this::refreshNotification);
         resolverExecutor.execute(() -> {
-            final String streamUrl;
-            try {
-                streamUrl = youTubeServer.getAudioStreamUrl(videoId);
-            } catch (Throwable t) {
-                Log.e("MusicService", "stream resolve failed", t);
-                return;
+            String streamUrl = null;
+            for (int attempt = 0; attempt < 2 && streamUrl == null; attempt++) {
+                try {
+                    streamUrl = youTubeServer.getAudioStreamUrl(videoId);
+                } catch (Throwable t) {
+                    Log.e("MusicService", "stream resolve failed", t);
+                }
+                if (streamUrl == null && attempt == 0) {
+                    try {
+                        Thread.sleep(1200);
+                    } catch (InterruptedException ignored) {
+                    }
+                }
             }
-            if (streamUrl != null && !streamUrl.isEmpty()) {
-                final String resolved = streamUrl;
+            final String resolved = streamUrl;
+            if (resolved != null && !resolved.isEmpty()) {
                 mainHandler.post(() -> playDirectAudio(resolved));
             } else {
+                sStatus = "Stream blocked — retry";
                 Log.w("MusicService", "No direct stream for " + videoId);
+                mainHandler.post(() -> {
+                    refreshNotification();
+                    if (sResolveRetryCount < 3) {
+                        sResolveRetryCount++;
+                        mainHandler.postDelayed(() -> resolveAndPlay(videoId), 4000);
+                    } else {
+                        sStatus = "Stream unavailable — next try karo";
+                        refreshNotification();
+                    }
+                });
             }
         });
+    }
+
+    private void refreshNotification() {
+        try {
+            updateSessionMetadata();
+            ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE))
+                    .notify(NOTIF_ID, buildNotification());
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Fetch notification artwork off the main thread, then refresh UI. */
     private void loadArtwork(final String url) {
         if (url == null || url.trim().isEmpty()) return;
-        resolverExecutor.execute(() -> {
+        final String u = url.trim();
+        if (u.equals(sArtworkUrl) && sArtwork != null) return;
+        artworkExecutor.execute(() -> {
             Bitmap bmp = null;
             HttpURLConnection conn = null;
             try {
-                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn = (HttpURLConnection) new URL(u).openConnection();
                 conn.setConnectTimeout(10000);
                 conn.setReadTimeout(10000);
                 conn.setDoInput(true);
@@ -410,14 +463,7 @@ public class MusicService extends Service {
             }
             if (bmp != null) {
                 sArtwork = bmp;
-                mainHandler.post(() -> {
-                    updateSessionMetadata();
-                    try {
-                        ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE))
-                                .notify(NOTIF_ID, buildNotification());
-                    } catch (Throwable ignored) {
-                    }
-                });
+                mainHandler.post(this::refreshNotification);
             }
         });
     }
@@ -459,10 +505,11 @@ public class MusicService extends Service {
     }
 
     private void setNativeVolume(int volume, boolean muted) {
+        sVolume = Math.max(0, Math.min(100, volume));
+        sMuted = muted;
         if (exoPlayer == null) return;
         try {
-            float v = muted ? 0f : Math.max(0f, Math.min(1f, volume / 100f));
-            exoPlayer.setVolume(v);
+            exoPlayer.setVolume(muted ? 0f : Math.max(0f, Math.min(1f, sVolume / 100f)));
         } catch (Throwable ignored) {
         }
     }
@@ -476,14 +523,19 @@ public class MusicService extends Service {
                 exoPlayer.setMediaItem(MediaItem.fromUri(url));
                 exoPlayer.prepare();
             }
+            exoPlayer.setVolume(sMuted ? 0f : Math.max(0f, Math.min(1f, sVolume / 100f)));
             exoPlayer.play();
+            sStatus = "Playing (native audio)";
             updatePlaybackState(PlaybackState.STATE_PLAYING);
+            refreshNotification();
         } catch (Throwable t) {
             Log.e("MusicService", "ExoPlayer play failed", t);
         }
     }
 
     private void pauseDirectAudio() {
+        sStatus = "Paused";
+        mainHandler.post(this::refreshNotification);
         if (exoPlayer == null) return;
         try {
             exoPlayer.pause();
@@ -492,6 +544,8 @@ public class MusicService extends Service {
     }
 
     private void stopDirectAudio() {
+        sStatus = "Stopped";
+        mainHandler.post(this::refreshNotification);
         if (exoPlayer == null) return;
         try {
             exoPlayer.stop();

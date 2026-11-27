@@ -4245,6 +4245,9 @@ function createNativeMusicPlayer() {
       } catch (e) {}
     },
     getCurrentTime() {
+      const snap = nativeMusicSnapshot();
+      const t = Number(snap.time);
+      if (Number.isFinite(t)) return Math.max(0, t);
       return st.playing
         ? st.start + Math.max(0, (Date.now() - st.lastTs) / 1000)
         : st.start;
@@ -4253,6 +4256,8 @@ function createNativeMusicPlayer() {
       return Number(music.itemDuration) || 0;
     },
     getPlayerState() {
+      const snap = nativeMusicSnapshot();
+      if ("boolean" == typeof snap.playing) return snap.playing ? 1 : 2;
       return st.playing ? 1 : 2;
     },
     getVideoData() {
@@ -11243,7 +11248,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=141")
+          .register("./sw.js?v=142")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
