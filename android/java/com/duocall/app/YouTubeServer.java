@@ -31,6 +31,9 @@ public class YouTubeServer {
     private static final int ANDROID_SDK_VERSION = 35;
     private static final String USER_AGENT =
             "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
+    private static final String IOS_CLIENT_VERSION = "20.10.4";
+    private static final String IOS_USER_AGENT =
+            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X; en_US)";
 
     public YouTubeServer() {
     }
@@ -43,12 +46,22 @@ public class YouTubeServer {
         if (videoId == null || videoId.isEmpty()) return null;
 
         String response = fetchPlayerResponse(videoId);
-        if (response == null || response.isEmpty()) return null;
+        if (response != null && !response.isEmpty()) {
+            String url = extractAudioUrl(response);
+            if (url != null && !url.isEmpty()) {
+                Log.d(TAG, "Resolved ANDROID direct audio stream for " + videoId);
+                return unescape(url);
+            }
+        }
 
-        String url = extractAudioUrl(response);
-        if (url != null && !url.isEmpty()) {
-            Log.d(TAG, "Resolved direct audio stream for " + videoId);
-            return unescape(url);
+        // Fallback: official IOS client also returns direct URLs without PoToken.
+        response = fetchIosPlayerResponse(videoId);
+        if (response != null && !response.isEmpty()) {
+            String url = extractAudioUrl(response);
+            if (url != null && !url.isEmpty()) {
+                Log.d(TAG, "Resolved IOS direct audio stream for " + videoId);
+                return unescape(url);
+            }
         }
         Log.w(TAG, "No direct audio URL in player response for " + videoId);
         return null;
@@ -94,6 +107,51 @@ public class YouTubeServer {
             return sb.toString();
         } catch (Throwable t) {
             Log.e(TAG, "Player API request failed", t);
+            return null;
+        }
+    }
+
+    private String fetchIosPlayerResponse(String videoId) {
+        try {
+            URL url = new URL(PLAYER_URL);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", IOS_USER_AGENT);
+            conn.setRequestProperty("X-Youtube-Client-Name", "5");
+            conn.setRequestProperty("X-Youtube-Client-Version", IOS_CLIENT_VERSION);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+
+            String body = "{\"context\":{\"client\":{"
+                    + "\"clientName\":\"IOS\","
+                    + "\"clientVersion\":\"" + IOS_CLIENT_VERSION + "\","
+                    + "\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\","
+                    + "\"osName\":\"iPhone\",\"osVersion\":\"18.3.1.22D72\","
+                    + "\"hl\":\"en\",\"gl\":\"US\"}},"
+                    + "\"videoId\":\"" + videoId + "\","
+                    + "\"contentCheckOk\":true,\"racyCheckOk\":true}";
+
+            OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.flush();
+            os.close();
+
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                Log.w(TAG, "IOS Player API HTTP " + code + " for " + videoId);
+                return null;
+            }
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line);
+            reader.close();
+            return sb.toString();
+        } catch (Throwable t) {
+            Log.e(TAG, "IOS Player API request failed", t);
             return null;
         }
     }

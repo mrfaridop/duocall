@@ -5,7 +5,8 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.media.AudioManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -20,6 +21,14 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,6 +49,24 @@ public class MusicService extends Service {
     private static String sTitle = "DuoCall music";
     private static String sArtist = "Screen off pe music chal raha hai";
     private static volatile String sLastVideoId = null;
+    private static volatile Bitmap sArtwork = null;
+    private static final List<QueueItem> sQueue = new ArrayList<>();
+    private static volatile int sQueueIndex = 0;
+
+    static class QueueItem {
+        final String videoId;
+        final String title;
+        final String artist;
+        final String thumb;
+
+        QueueItem(String videoId, String title, String artist, String thumb) {
+            this.videoId = videoId == null ? "" : videoId;
+            this.title = title == null || title.trim().isEmpty() ? "DuoCall music" : title;
+            this.artist = artist == null || artist.trim().isEmpty()
+                    ? "DuoCall Listen Together" : artist;
+            this.thumb = thumb == null ? "" : thumb;
+        }
+    }
 
     /** True while ExoPlayer is actually outputting audio (used to stop JS from killing the service). */
     public static boolean isNativePlaying() {
@@ -51,6 +78,45 @@ public class MusicService extends Service {
     public static void pauseNativeAudio() {
         MusicService svc = sInstance;
         if (svc != null) svc.pauseDirectAudio();
+    }
+
+    /** Replace the native queue so lock-screen Next/Prev work with the WebView paused. */
+    public static void setQueueJson(String json) {
+        try {
+            JSONObject o = new JSONObject(json == null ? "{}" : json);
+            int idx = o.optInt("index", 0);
+            JSONArray a = o.optJSONArray("items");
+            synchronized (sQueue) {
+                sQueue.clear();
+                if (a != null) {
+                    for (int i = 0; i < a.length(); i++) {
+                        JSONObject q = a.getJSONObject(i);
+                        sQueue.add(new QueueItem(
+                                q.optString("videoId"), q.optString("title"),
+                                q.optString("artist"), q.optString("thumb")));
+                    }
+                }
+                sQueueIndex = Math.max(0, Math.min(idx, Math.max(0, sQueue.size() - 1)));
+            }
+            MusicService svc = sInstance;
+            if (svc != null && sQueueIndex < sQueue.size()) {
+                QueueItem q = sQueue.get(sQueueIndex);
+                updateMeta(svc, q.title, q.artist, q.thumb);
+            }
+        } catch (Throwable t) {
+            Log.w("MusicService", "setQueueJson failed", t);
+        }
+    }
+
+    /** JSON state queried by JS when the activity becomes visible again. */
+    public static String getStateJson() {
+        MusicService svc = sInstance;
+        boolean playing = svc != null && svc.exoPlayer != null && svc.exoPlayer.isPlaying();
+        long pos = svc != null && svc.exoPlayer != null ? svc.exoPlayer.getCurrentPosition() : 0;
+        synchronized (sQueue) {
+            return "{\"index\":" + sQueueIndex + ",\"playing\":" + playing
+                    + ",\"time\":" + (pos / 1000.0) + "}";
+        }
     }
 
     private PowerManager.WakeLock wakeLock;
@@ -67,10 +133,19 @@ public class MusicService extends Service {
 
     /** Called from the WebView bridge; only refreshes text, never touches playback. */
     public static void updateMeta(android.content.Context context, String title, String artist) {
+        updateMeta(context, title, artist, null);
+    }
+
+    public static void updateMeta(android.content.Context context, String title,
+                                  String artist, String artworkUrl) {
         sTitle = title == null || title.trim().isEmpty() ? "DuoCall music" : title.trim();
         sArtist = artist == null || artist.trim().isEmpty()
                 ? "Screen off pe music chal raha hai"
                 : artist.trim();
+        if (artworkUrl != null && !artworkUrl.trim().isEmpty()) {
+            MusicService svc = sInstance;
+            if (svc != null) svc.loadArtwork(artworkUrl.trim());
+        }
         MusicService svc = sInstance;
         if (svc != null) {
             try {
@@ -137,13 +212,15 @@ public class MusicService extends Service {
             exoPlayer.addListener(new Player.Listener() {
                 @Override
                 public void onPlaybackStateChanged(int state) {
+                    if (state == Player.STATE_ENDED) {
+                        advanceNativeQueue(1);
+                        return;
+                    }
                     updatePlaybackState(state == Player.STATE_BUFFERING
                             ? PlaybackState.STATE_BUFFERING
                             : state == Player.STATE_READY
                                 ? (exoPlayer.isPlaying() ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED)
-                                : state == Player.STATE_ENDED
-                                    ? PlaybackState.STATE_STOPPED
-                                    : PlaybackState.STATE_NONE);
+                                : PlaybackState.STATE_NONE);
                 }
 
                 @Override
@@ -193,15 +270,30 @@ public class MusicService extends Service {
                         pauseDirectAudio();
                         break;
                     case "next_direct":
-                        notifyNext();
+                        if (!advanceNativeQueue(1)) notifyNext();
                         break;
                     case "prev_direct":
-                        notifyPrev();
+                        if (!advanceNativeQueue(-1)) notifyPrev();
                         break;
                     case "stop_direct":
                         stopDirectAudio();
                         break;
+                    case "seek_direct":
+                        seekDirectAudio(intent.getIntExtra("position_ms", 0));
+                        break;
+                    case "volume_direct":
+                        setNativeVolume(intent.getIntExtra("volume", 100),
+                                intent.getBooleanExtra("muted", false));
+                        break;
                 }
+            }
+        }
+        // Refresh the partial wake lock on every command so Doze cannot cut
+        // audio during long screen-off sessions.
+        if (wakeLock != null) {
+            try {
+                if (!wakeLock.isHeld()) wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
+            } catch (Throwable ignored) {
             }
         }
         Notification n = buildNotification();
@@ -219,7 +311,7 @@ public class MusicService extends Service {
         }
         updatePlaybackState(exoPlayer != null && exoPlayer.isPlaying()
                 ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED);
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     private Notification buildNotification() {
@@ -253,6 +345,7 @@ public class MusicService extends Service {
                 .setContentText(sArtist)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(true)
+                .setLargeIcon(sArtwork)
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setContentIntent(pi)
@@ -291,6 +384,89 @@ public class MusicService extends Service {
         });
     }
 
+    /** Fetch notification artwork off the main thread, then refresh UI. */
+    private void loadArtwork(final String url) {
+        if (url == null || url.trim().isEmpty()) return;
+        resolverExecutor.execute(() -> {
+            Bitmap bmp = null;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(10000);
+                conn.setDoInput(true);
+                InputStream in = conn.getInputStream();
+                bmp = BitmapFactory.decodeStream(in);
+                in.close();
+                if (bmp != null && bmp.getWidth() > 512) {
+                    float scale = 512f / bmp.getWidth();
+                    bmp = Bitmap.createScaledBitmap(bmp, 512,
+                            Math.max(1, (int) (bmp.getHeight() * scale)), true);
+                }
+            } catch (Throwable t) {
+                Log.w("MusicService", "artwork load failed", t);
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            if (bmp != null) {
+                sArtwork = bmp;
+                mainHandler.post(() -> {
+                    updateSessionMetadata();
+                    try {
+                        ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE))
+                                .notify(NOTIF_ID, buildNotification());
+                    } catch (Throwable ignored) {
+                    }
+                });
+            }
+        });
+    }
+
+    /** Advance the native queue; returns false when no queue is loaded. */
+    private boolean advanceNativeQueue(int delta) {
+        synchronized (sQueue) {
+            if (sQueue.isEmpty()) return false;
+            int next = sQueueIndex + delta;
+            if (next < 0) next = sQueue.size() - 1;
+            if (next >= sQueue.size()) next = 0;
+            sQueueIndex = next;
+        }
+        QueueItem q;
+        synchronized (sQueue) {
+            if (sQueueIndex >= sQueue.size()) return false;
+            q = sQueue.get(sQueueIndex);
+        }
+        sLastVideoId = q.videoId;
+        updateMeta(this, q.title, q.artist, q.thumb);
+        if (q.videoId != null && !q.videoId.isEmpty()) resolveAndPlay(q.videoId);
+        notifyQueueIndexToJs(sQueueIndex);
+        return true;
+    }
+
+    private void notifyQueueIndexToJs(int index) {
+        try {
+            MainActivity.notifyMusicQueueIndex(index);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void seekDirectAudio(int positionMs) {
+        if (exoPlayer == null) return;
+        try {
+            exoPlayer.seekTo(Math.max(0, positionMs));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void setNativeVolume(int volume, boolean muted) {
+        if (exoPlayer == null) return;
+        try {
+            float v = muted ? 0f : Math.max(0f, Math.min(1f, volume / 100f));
+            exoPlayer.setVolume(v);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** Start (or resume) ExoPlayer on the direct stream URL. */
     private void playDirectAudio(String url) {
         if (exoPlayer == null) return;
@@ -324,17 +500,19 @@ public class MusicService extends Service {
         updatePlaybackState(PlaybackState.STATE_STOPPED);
     }
 
-    // Forwarded from notification / MediaSession so JS can advance the queue.
+    // No native queue loaded: ask the JS queue to advance (best effort).
     private void notifyNext() {
-        android.content.Intent i = new android.content.Intent("com.duocall.MUSIC_NEXT");
-        i.setPackage(getPackageName());
-        try { sendBroadcast(i); } catch (Throwable ignored) {}
+        try {
+            MainActivity.handleMusicActionFromNotification("next");
+        } catch (Throwable ignored) {
+        }
     }
 
     private void notifyPrev() {
-        android.content.Intent i = new android.content.Intent("com.duocall.MUSIC_PREV");
-        i.setPackage(getPackageName());
-        try { sendBroadcast(i); } catch (Throwable ignored) {}
+        try {
+            MainActivity.handleMusicActionFromNotification("prev");
+        } catch (Throwable ignored) {
+        }
     }
 
     private void updateSessionMetadata() {
@@ -344,6 +522,7 @@ public class MusicService extends Service {
                     .putString(MediaMetadata.METADATA_KEY_TITLE, sTitle)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, sArtist)
                     .putLong(MediaMetadata.METADATA_KEY_DURATION, -1);
+            if (sArtwork != null) mb.putBitmap(MediaMetadata.METADATA_KEY_ART, sArtwork);
             mediaSession.setMetadata(mb.build());
         } catch (Throwable ignored) {}
     }

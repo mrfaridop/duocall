@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     private static volatile WebView sWebView;
     private static volatile boolean sPageLoaded = false;
     private static volatile boolean sTaskRemoved = false;
+    private static volatile boolean sBatteryPromptShown = false;
     /* True only while the activity is actually in front of the user. The
        WebView can stay alive in the background (Home button) while its page
        cannot ring, so the native listener must not treat "alive" as "visible". */
@@ -787,6 +788,22 @@ public class MainActivity extends Activity {
                 try {
                     sWebView.evaluateJavascript(js, null);
                 } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    /** Tell JS that native Next/Prev changed the queue index. */
+    public static void notifyMusicQueueIndex(final int index) {
+        if (sWebView == null) return;
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sWebView.evaluateJavascript(
+                            "(function(){try{window.DuoCallNativeMusicIndex&&window.DuoCallNativeMusicIndex("
+                                    + index + ");return '1';}catch(e){return '0';}})()", null);
+                } catch (Throwable ignored) {
+                }
             }
         });
     }
@@ -1595,7 +1612,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
-                        MusicService.updateMeta(MainActivity.this, title, artist);
+                        MusicService.updateMeta(MainActivity.this, title, artist, artworkUrl);
                     } catch (Throwable ignored) {
                     }
                 }
@@ -1848,6 +1865,93 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean isNativeAudioPlaying() {
             try { return MusicService.isNativePlaying(); } catch (Throwable t) { return false; }
+        }
+
+        /** Resume ExoPlayer without re-resolving the stream. */
+        @JavascriptInterface
+        public void resumeDirectAudio() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, MusicService.class);
+                        intent.putExtra("action", "resume_direct");
+                        startService(intent);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        /** JS sends its full queue so lock-screen Next/Prev work natively. */
+        /** Ask once to exempt DuoCall from Doze so screen-off music is never cut. */
+        @JavascriptInterface
+        public void requestBatteryOptimizationExempt() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (Build.VERSION.SDK_INT < 26 || sBatteryPromptShown) return;
+                        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+                        Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                        i.setData(Uri.parse("package:" + getPackageName()));
+                        sBatteryPromptShown = true;
+                        startActivity(i);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setNativeQueue(final String json) {
+            try {
+                MusicService.setQueueJson(json);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public String getNativeMusicState() {
+            try {
+                return MusicService.getStateJson();
+            } catch (Throwable t) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void seekDirectAudio(final double seconds) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, MusicService.class);
+                        intent.putExtra("action", "seek_direct");
+                        intent.putExtra("position_ms", (int) (Math.max(0, seconds) * 1000));
+                        startService(intent);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setMusicVolume(final int volume, final boolean muted) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, MusicService.class);
+                        intent.putExtra("action", "volume_direct");
+                        intent.putExtra("volume", volume);
+                        intent.putExtra("muted", muted);
+                        startService(intent);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
         }
 
         @JavascriptInterface

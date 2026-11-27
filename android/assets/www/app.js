@@ -4139,18 +4139,210 @@ function notifyNativeCallState(e) {
     "function" == typeof t.setCallActive && t.setCallActive(!!e);
   } catch (e) {}
 }
+function nativeMusicMode() {
+  try {
+    const t = window.DuoCallNative;
+    return !!(
+      t &&
+      "function" == typeof t.startDirectAudio &&
+      "function" == typeof t.isNativeAudioPlaying
+    );
+  } catch (e) {}
+  return !1;
+}
+function nativeQueueJson() {
+  const arr = (music.queue || []).map((e) => ({
+    videoId: String((e && e.videoId) || ""),
+    title: String((e && e.title) || "DuoCall music"),
+    artist: String((e && e.channel) || "DuoCall Listen Together"),
+    thumb: String((e && e.thumb) || ""),
+  }));
+  return JSON.stringify({
+    index: Math.max(0, Number(music.index) || 0),
+    items: arr,
+  });
+}
+function syncNativeMusicQueue() {
+  try {
+    const t = window.DuoCallNative;
+    if (nativeMusicMode() && t && "function" == typeof t.setNativeQueue)
+      t.setNativeQueue(nativeQueueJson());
+  } catch (e) {}
+}
+function createNativeMusicPlayer() {
+  const nt = window.DuoCallNative;
+  const st = {
+    videoId: "",
+    start: 0,
+    loaded: !1,
+    playing: !1,
+    lastTs: Date.now(),
+    volume: Number(music.volume) || 100,
+    muted: !!music.muted,
+  };
+  const start = () => {
+    if (!st.videoId) return;
+    try {
+      if ("function" == typeof nt.startDirectAudio) nt.startDirectAudio(st.videoId);
+    } catch (e) {}
+    st.loaded = !0;
+    st.playing = !0;
+    st.lastTs = Date.now();
+  };
+  return {
+    __dcNative: !0,
+    __dcSetVideo(vid, sec, playing) {
+      st.videoId = String(vid || "");
+      st.start = Math.max(0, Number(sec) || 0);
+      st.loaded = !!playing;
+      st.playing = !!playing;
+      st.lastTs = Date.now();
+    },
+    loadVideoById(e) {
+      st.videoId = String((e && e.videoId) || "");
+      st.start = Math.max(0, Number(e && e.startSeconds) || 0);
+      st.loaded = !1;
+      start();
+      setTimeout(() => {
+        try { updateMusicPlayUI(); } catch (e) {}
+      }, 60);
+    },
+    cueVideoById(e) {
+      st.videoId = String((e && e.videoId) || "");
+      st.start = Math.max(0, Number(e && e.startSeconds) || 0);
+      st.loaded = !1;
+      st.playing = !1;
+    },
+    playVideo() {
+      if (!st.loaded) start();
+      else {
+        try {
+          if ("function" == typeof nt.resumeDirectAudio) nt.resumeDirectAudio();
+          else if ("function" == typeof nt.startDirectAudio)
+            nt.startDirectAudio(st.videoId);
+        } catch (e) {}
+        st.playing = !0;
+        st.lastTs = Date.now();
+      }
+    },
+    pauseVideo() {
+      try {
+        if ("function" == typeof nt.pauseDirectAudio) nt.pauseDirectAudio();
+      } catch (e) {}
+      st.playing = !1;
+    },
+    stopVideo() {
+      try {
+        if ("function" == typeof nt.stopDirectAudio) nt.stopDirectAudio();
+      } catch (e) {}
+      st.loaded = !1;
+      st.playing = !1;
+    },
+    seekTo(e) {
+      st.start = Math.max(0, Number(e) || 0);
+      try {
+        if ("function" == typeof nt.seekDirectAudio) nt.seekDirectAudio(st.start);
+      } catch (e) {}
+    },
+    getCurrentTime() {
+      return st.playing
+        ? st.start + Math.max(0, (Date.now() - st.lastTs) / 1000)
+        : st.start;
+    },
+    getDuration() {
+      return Number(music.itemDuration) || 0;
+    },
+    getPlayerState() {
+      return st.playing ? 1 : 2;
+    },
+    getVideoData() {
+      const e = currentMusicItem();
+      return {
+        video_id: st.videoId,
+        title: e ? e.title : "",
+        author: e ? e.channel : "",
+      };
+    },
+    setVolume(e) {
+      st.volume = Math.max(0, Math.min(100, Number(e) || 0));
+    },
+    mute() {
+      st.muted = !0;
+    },
+    unMute() {
+      st.muted = !1;
+    },
+    isMuted() {
+      return st.muted;
+    },
+    getIframe() {
+      return null;
+    },
+    destroy() {},
+  };
+}
+window.DuoCallNativeMusicIndex = function (e) {
+  try {
+    const n = Math.max(0, Math.min((music.queue || []).length - 1, Number(e) || 0));
+    if (n < 0 || n === music.index) return !0;
+    music.index = n;
+    const i = currentMusicItem();
+    if (i) {
+      music.currentLoadedId = musicItemKey(i);
+      music.playing = !0;
+      music.bgIntent = !0;
+      music.baseTime = 0;
+      music.baseTs = Date.now();
+      if (music.player && music.player.__dcNative)
+        music.player.__dcSetVideo(i.videoId, 0, !0);
+      syncNativeMusicQueue();
+    }
+    renderMusicQueue();
+    updateMusicNowPlaying();
+    updateMusicPlayUI();
+    notifyNativeMusicMeta();
+    saveMusicState();
+  } catch (e) {}
+  return !0;
+};
+window.DuoCallNativeMusicStateFromNative = function (e) {
+  try {
+    const s = JSON.parse(String(e || "{}"));
+    const idx = Number(s.index);
+    if (Number.isFinite(idx) && music.queue.length && idx !== music.index)
+      window.DuoCallNativeMusicIndex(idx);
+    if ("boolean" == typeof s.playing) {
+      music.playing = !!s.playing;
+      music.bgIntent = !!s.playing;
+    }
+    const t = Number(s.time);
+    if (Number.isFinite(t)) {
+      music.baseTime = Math.max(0, t);
+      music.baseTs = Date.now();
+      if (music.player && "function" == typeof music.player.seekTo)
+        music.player.seekTo(music.baseTime);
+    }
+    updateMusicPlayUI();
+    updateMusicSyncStatus();
+  } catch (e) {}
+  return !0;
+};
 function notifyNativeMusicState(e) {
   try {
     const t = window.DuoCallNative;
     t && "function" == typeof t.setMusicActive && t.setMusicActive(!!e);
-    // Rave-style: keep the WebView renderer alive in the background so
-    // YouTube audio does not stop when the screen turns off.
     t && "function" == typeof t.setRendererPriority && t.setRendererPriority(!!e);
-    // Forward play/pause to the headless music WebView (app context,
-    // renderer priority waived) so audio survives screen-off / PiP.
-    if ("function" == typeof t.musicWebViewExecuteJS) {
+    if (nativeMusicMode()) {
+      // Native-only mode: no iframe / headless WebView audio at all.
       if (e) {
-        // Force auto-play with retries — YouTube embed may block on first try.
+        if ("function" == typeof t.resumeDirectAudio) t.resumeDirectAudio();
+        if ("function" == typeof t.requestBatteryOptimizationExempt)
+          t.requestBatteryOptimizationExempt();
+      }
+      if (!e && "function" == typeof t.pauseDirectAudio) t.pauseDirectAudio();
+    } else if ("function" == typeof t.musicWebViewExecuteJS) {
+      // Legacy web/headless path — never used in the native-only APK.
+      if (e) {
         t.musicWebViewAutoPlay();
       } else {
         t.musicWebViewExecuteJS(
@@ -4214,18 +4406,24 @@ window.DuoCallMusicAction = function (e) {
       if (music.playing) return void toggleMusicPlayback();
       if (radioState.playing) return void stopRadio();
     } else if ("play" === e) {
-      if (!music.playing) {
-        toggleMusicPlayback();
-        // Also force-resume headless WebView directly (Rave-style)
+      if (!music.playing) toggleMusicPlayback();
+      else if (nativeMusicMode()) {
         const nt = window.DuoCallNative;
-        if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
-          nt.musicWebViewAutoPlay();
-        }
+        if (nt && "function" == typeof nt.resumeDirectAudio)
+          nt.resumeDirectAudio();
       }
     } else if ("next" === e) {
-      return void skipMusicItem(1);
+      return void loadMusicIndex(Math.min(music.index + 1, music.queue.length - 1), {
+        autoplay: music.playing,
+        broadcast: !0,
+        localGesture: !0,
+      });
     } else if ("prev" === e) {
-      return void skipMusicItem(-1);
+      return void loadMusicIndex(Math.max(0, music.index - 1), {
+        autoplay: music.playing,
+        broadcast: !0,
+        localGesture: !0,
+      });
     }
   } catch (err) {}
 };
@@ -7963,6 +8161,7 @@ function updateMusicNowPlaying() {
     music.queue.length > 1 ? ` • ${music.index + 1}/${music.queue.length}` : "";
   ((musicNowMeta.innerText = `${musicAddedByLabel(e)} ne add kiya${t}`),
     musicPlayerPlaceholder.classList.add("hidden"));
+  syncNativeMusicQueue();
 }
 function updateMusicProgress(e, t) {
   if (!music.playerReady && !isDirectMusicItem(currentMusicItem())) return;
@@ -8361,6 +8560,16 @@ function musicMediaDuration() {
   return Number(music.itemDuration) || 0;
 }
 async function ensureMusicPlayer() {
+  if (nativeMusicMode() && !music.player) {
+    music.player = createNativeMusicPlayer();
+    music.playerReady = !0;
+    setTimeout(() => {
+      try {
+        onMusicPlayerReady();
+      } catch (e) {}
+    }, 0);
+    return Promise.resolve();
+  }
   if (!music.player && musicPlayerFrame) {
     try {
       await ensureYouTubeApi();
@@ -8413,14 +8622,19 @@ function applyLoadToPlayer(e, t, a) {
     music.currentLoadedId = musicItemKey(e);
   } catch (e) {}
   t && (hideMusicTapPrompt(), verifyMusicStarted());
-  /* Also load the same YouTube URL in the headless music WebView (app context,
-   * renderer priority waived, desktop UA). This keeps audio alive when the main
-   * activity WebView is paused by the system during screen-off / PiP. */
+  /* Native-only APK: the YouTube iframe is never used for audio. The shim
+   * player calls startDirectAudio()/resumeDirectAudio(); MusicService is the
+   * single audio source, so screen-off cannot pause it. */
   try {
     const nt = window.DuoCallNative;
+    if (nativeMusicMode() && e && e.videoId) {
+      syncNativeMusicQueue();
+      notifyNativeMusicMeta();
+      if (t && "function" == typeof nt.setMusicActive) nt.setMusicActive(!0);
+      return;
+    }
     if (nt && "function" == typeof nt.loadMusicUrlAutoPlay && e && e.videoId) {
-      // Desktop UA + extra autoplay-friendly params so YouTube keeps playing
-      // even when the main activity WebView is paused by screen-off / lock.
+      // Legacy browser / headless path kept only for non-native clients.
       const autop = t ? 1 : 0;
       nt.loadMusicUrlAutoPlay(
         "https://www.youtube.com/embed/" + e.videoId +
@@ -8434,33 +8648,6 @@ function applyLoadToPlayer(e, t, a) {
         "&iv_load_policy=3" +
         "&enablejsapi=1" +
         "&origin=" + encodeURIComponent(location.origin));
-      // Also start direct audio stream via MediaPlayer (Rave-style Option B)
-      // This works on lock screen even if YouTube iframe pauses.
-      // Pass just the videoId — MusicService extracts the stream URL internally.
-      if ("function" == typeof nt.startDirectAudio) {
-        nt.startDirectAudio(e.videoId);
-        // Stream resolution takes a moment. Until ExoPlayer is actually
-        // playing, let the iframe provide sound; once native audio takes over,
-        // mute the iframe so screen-off cannot cut the song.
-        let nativeWatchTries = 0;
-        const nativeWatch = setInterval(() => {
-          nativeWatchTries++;
-          let nativeOn = false;
-          try {
-            nativeOn = !!(nt && "function" == typeof nt.isNativeAudioPlaying
-              && nt.isNativeAudioPlaying());
-          } catch (err) {}
-          if (nativeOn) {
-            try {
-              music.player && "function" == typeof music.player.mute
-                && music.player.mute();
-            } catch (err) {}
-            clearInterval(nativeWatch);
-          } else if (nativeWatchTries >= 16) {
-            clearInterval(nativeWatch);
-          }
-        }, 500);
-      }
       if ("function" == typeof nt.setMusicUserAgentDesktop) {
         nt.setMusicUserAgentDesktop(true);
       }
@@ -8593,11 +8780,12 @@ function resumeMusicIfNeeded() {
       music.directEl && music.directEl.paused && playDirectMedia();
       return;
     }
-    // Resume headless WebView (YouTube embed) audio first — this is the
-    // Rave-style player that survives screen-off / PiP.
     try {
       const nt = window.DuoCallNative;
-      if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
+      if (nativeMusicMode()) {
+        // Native-only: just resume ExoPlayer; no iframe/headless WebView.
+        if ("function" == typeof nt.resumeDirectAudio) nt.resumeDirectAudio();
+      } else if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
         nt.musicWebViewAutoPlay();
       }
     } catch (err) {}
@@ -8617,6 +8805,9 @@ window.DuoCallResumeMusic = function () {
 window.DuoCallMusicGetState = function () {
   try {
     const nt = window.DuoCallNative;
+    if (nativeMusicMode() && nt && "function" == typeof nt.getNativeMusicState) {
+      return nt.getNativeMusicState();
+    }
     if (nt && "function" == typeof nt.musicWebViewGetVideoState) {
       return nt.musicWebViewGetVideoState();
     }
@@ -9180,6 +9371,11 @@ function applyMusicVolumeToPlayer() {
     try {
       music.player.setVolume(music.muted ? 0 : music.volume);
     } catch (e) {}
+  try {
+    const t = window.DuoCallNative;
+    if (nativeMusicMode() && t && "function" == typeof t.setMusicVolume)
+      t.setMusicVolume(Math.max(0, Math.min(100, Number(music.volume) || 0)), !!music.muted);
+  } catch (e) {}
 }
 function sendMusicVolumeNow() {
   sendMusic({
@@ -10784,6 +10980,14 @@ function resumeAudioContexts() {
       "visible" === document.visibilityState &&
         music.playing &&
         requestMusicWakeLock(),
+      "visible" === document.visibilityState &&
+        nativeMusicMode() &&
+        setTimeout(() => {
+          try {
+            const s = window.DuoCallMusicGetState();
+            if (s && s !== "{}") window.DuoCallNativeMusicStateFromNative(s);
+          } catch (e) {}
+        }, 120),
       resumeMusicIfNeeded());
   }),
   window.addEventListener("duocall-pip", (e) => {
@@ -11039,7 +11243,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=140")
+          .register("./sw.js?v=141")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

@@ -40,13 +40,6 @@ public class MusicActionReceiver extends BroadcastReceiver {
         } catch (Throwable ignored) {
         }
 
-        // Also tell the JS queue to advance for prev/next (best effort while
-        // the WebView is still alive).
-        if ("next".equals(action) || "prev".equals(action)) {
-            try {
-                MainActivity.handleMusicActionFromNotification(action);
-            } catch (Throwable ignored) {
-            }
-        }
+        // Next/Prev are handled entirely by MusicService's native queue.
     }
 }
