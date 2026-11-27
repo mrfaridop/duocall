@@ -23,11 +23,9 @@ public class YouTubeServer {
     private static final String YOUTUBE_WATCH_URL = "https://www.youtube.com/watch?v=";
 
     private YouTubeCipher cipher;
-    private BotguardWebViewManager botguardManager;
 
     public YouTubeServer() {
         this.cipher = new YouTubeCipher();
-        this.botguardManager = BotguardWebViewManager.getInstance(null);
     }
 
     public void setCipher(YouTubeCipher cipher) {
@@ -147,6 +145,12 @@ public class YouTubeServer {
      */
     private String extractStreamUrlFromPlayerResponse(String json) {
         try {
+            // Modern YouTube responses put streams in streamingData.formats /
+            // adaptiveFormats instead of url_encoded_fmt_stream_map. Prefer an
+            // audio-only format so the MediaPlayer plays just sound.
+            String modern = extractFromStreamingData(json);
+            if (modern != null && !modern.isEmpty()) return modern;
+
             // Look for url_encoded_fmt_stream_map in the JSON
             Pattern pattern = Pattern.compile("\"url_encoded_fmt_stream_map\"\\s*:\\s*\"([^\"]+)\"");
             Matcher matcher = pattern.matcher(json);
@@ -189,6 +193,27 @@ public class YouTubeServer {
             android.util.Log.e("YouTubeServer", "Error extracting stream URL", e);
         }
         return null;
+    }
+
+    /** Pull an audio-only direct URL out of streamingData in a player response. */
+    private String extractFromStreamingData(String json) {
+        if (json == null) return null;
+        int sd = json.indexOf("\"streamingData\"");
+        if (sd < 0) return null;
+        String section = json.substring(sd);
+        Matcher urls = Pattern.compile("\"url\":\"(https://[^\"]+)\"").matcher(section);
+        String firstUrl = null;
+        while (urls.find()) {
+            String url = urls.group(1).replace("\\u0026", "&").replace("\\/", "/");
+            if (firstUrl == null) firstUrl = url;
+            int from = Math.max(0, urls.start() - 700);
+            int to = Math.min(section.length(), urls.end() + 700);
+            String window = section.substring(from, to);
+            if (window.contains("\"mimeType\":\"audio/") || window.contains("audio/mp4") || window.contains("audio/webm")) {
+                return url;
+            }
+        }
+        return firstUrl;
     }
 
     /**

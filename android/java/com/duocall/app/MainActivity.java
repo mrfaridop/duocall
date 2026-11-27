@@ -1822,14 +1822,20 @@ public class MainActivity extends Activity {
          * Works on lock screen without needing the YouTube iframe player. */
 
         @JavascriptInterface
-        public void startDirectAudio(final String url) {
+        public void startDirectAudio(final String value) {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override
                 public void run() {
                     try {
                         Intent intent = new Intent(MainActivity.this, MusicService.class);
                         intent.setAction("play_direct");
-                        intent.putExtra("audio_url", url);
+                        // app.js passes a YouTube video ID (no scheme). If it is
+                        // a full URL, treat it as a resolved audio stream.
+                        if (value != null && (value.startsWith("http://") || value.startsWith("https://"))) {
+                            intent.putExtra("audio_url", value);
+                        } else {
+                            intent.putExtra("video_id", value);
+                        }
                         startService(intent);
                     } catch (Throwable ignored) {}
                 }

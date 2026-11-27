@@ -16,6 +16,8 @@ import android.os.PowerManager;
 import android.util.Log;
 
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Foreground service for YouTube/radio playback. Keeps the WebView process
@@ -48,6 +50,10 @@ public class MusicService extends Service {
 
     // YouTube server for extracting direct audio URLs
     private YouTubeServer youTubeServer;
+
+    // Network extraction must never run on the main thread.
+    private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     /** Called from the WebView bridge; only refreshes text, never touches playback. */
     public static void updateMeta(android.content.Context context, String title, String artist) {
@@ -94,11 +100,21 @@ public class MusicService extends Service {
                         if (url != null) {
                             startDirectAudio(url);
                         } else if (videoId != null) {
-                            // Extract audio stream URL from YouTube video ID
-                            String streamUrl = youTubeServer.getAudioStreamUrl(videoId);
-                            if (streamUrl != null) {
-                                startDirectAudio(streamUrl);
-                            }
+                            // Resolve on a background thread — network on the main
+                            // thread throws NetworkOnMainThreadException and crashes.
+                            final String vid = videoId;
+                            resolverExecutor.execute(() -> {
+                                final String streamUrl;
+                                try {
+                                    streamUrl = youTubeServer.getAudioStreamUrl(vid);
+                                } catch (Throwable t) {
+                                    Log.e("MusicService", "stream resolve failed", t);
+                                    return;
+                                }
+                                if (streamUrl != null && !streamUrl.isEmpty()) {
+                                    mainHandler.post(() -> startDirectAudio(streamUrl));
+                                }
+                            });
                         }
                         break;
                     case "pause_direct":
@@ -248,6 +264,9 @@ public class MusicService extends Service {
     @Override
     public void onDestroy() {
         sInstance = null;
+        try {
+            resolverExecutor.shutdownNow();
+        } catch (Throwable ignored) {}
         stopDirectAudio();
         try {
             if (wakeLock != null && wakeLock.isHeld()) {

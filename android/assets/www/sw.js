@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v183-youtube-direct-audio';
+const CACHE_NAME = 'duocall-v184-crash-fix';
 const CORE_ASSETS = [
   './',
   './index.html',
