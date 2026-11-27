@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v177-notif-buttons';
+const CACHE_NAME = 'duocall-v178-notif-icons';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -89,10 +89,24 @@ public class MusicService extends Service {
         }
         PendingIntent pi = PendingIntent.getActivity(this, 30, open, piFlags);
 
-        Intent pause = new Intent(this, MainActivity.class);
-        pause.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        pause.putExtra(MainActivity.EXTRA_NATIVE_ACTION, MainActivity.ACTION_MUSIC_PAUSE);
-        PendingIntent pausePi = PendingIntent.getActivity(this, 31, pause, piFlags);
+        // Notification action buttons use Broadcast (not Activity) so the app
+        // does NOT open when play/pause/prev/next is tapped from the
+        // notification shade — MusicActionReceiver handles it in background.
+        Intent pause = new Intent(this, MusicActionReceiver.class);
+        pause.putExtra("action", "pause");
+        PendingIntent pausePi = PendingIntent.getBroadcast(this, 31, pause, piFlags);
+
+        Intent play = new Intent(this, MusicActionReceiver.class);
+        play.putExtra("action", "play");
+        PendingIntent playPi = PendingIntent.getBroadcast(this, 32, play, piFlags);
+
+        Intent prev = new Intent(this, MusicActionReceiver.class);
+        prev.putExtra("action", "prev");
+        PendingIntent prevPi = PendingIntent.getBroadcast(this, 33, prev, piFlags);
+
+        Intent next = new Intent(this, MusicActionReceiver.class);
+        next.putExtra("action", "next");
+        PendingIntent nextPi = PendingIntent.getBroadcast(this, 34, next, piFlags);
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -108,7 +122,11 @@ public class MusicService extends Service {
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setContentIntent(pi)
                 .addAction(new Notification.Action.Builder(
-                        android.R.drawable.ic_media_pause, "Pause", pausePi).build());
+                        android.R.drawable.ic_media_previous, "", prevPi).build())
+                .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_media_pause, "", pausePi).build())
+                .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_media_next, "", nextPi).build());
         return b.build();
     }
 
