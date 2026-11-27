@@ -93,12 +93,14 @@ public class MusicService extends Service {
 
     static class QueueItem {
         final String videoId;
+        final String url;          // Direct file URL (MP3/MP4/Drive) — skips YouTube resolver
         final String title;
         final String artist;
         final String thumb;
 
-        QueueItem(String videoId, String title, String artist, String thumb) {
+        QueueItem(String videoId, String url, String title, String artist, String thumb) {
             this.videoId = videoId == null ? "" : videoId;
+            this.url = url == null ? "" : url;
             this.title = title == null || title.trim().isEmpty() ? "DuoCall music" : title;
             this.artist = artist == null || artist.trim().isEmpty()
                     ? "DuoCall Listen Together" : artist;
@@ -139,8 +141,9 @@ public class MusicService extends Service {
                     for (int i = 0; i < a.length(); i++) {
                         JSONObject q = a.getJSONObject(i);
                         sQueue.add(new QueueItem(
-                                q.optString("videoId"), q.optString("title"),
-                                q.optString("artist"), q.optString("thumb")));
+                                q.optString("videoId"), q.optString("url"),
+                                q.optString("title"), q.optString("artist"),
+                                q.optString("thumb")));
                     }
                 }
                 sQueueIndex = Math.max(0, Math.min(idx, Math.max(0, sQueue.size() - 1)));
@@ -550,7 +553,16 @@ public class MusicService extends Service {
         }
         sLastVideoId = q.videoId;
         updateMeta(this, q.title, q.artist, q.thumb);
-        if (q.videoId != null && !q.videoId.isEmpty()) resolveAndPlay(q.videoId);
+        // Direct file URL (MP3/MP4/Drive) — play directly, skip YouTube resolver
+        if (q.url != null && !q.url.isEmpty()
+                && (q.url.startsWith("http://") || q.url.startsWith("https://"))) {
+            log("playing direct file: " + q.url.substring(Math.max(0, q.url.length() - 60)));
+            sStreamUrl = q.url;
+            sResolveRetryCount = 0;
+            playDirectAudio(q.url);
+        } else if (q.videoId != null && !q.videoId.isEmpty()) {
+            resolveAndPlay(q.videoId);
+        }
         notifyQueueIndexToJs(sQueueIndex);
         return true;
     }
