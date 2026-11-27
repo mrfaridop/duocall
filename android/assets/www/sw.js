@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v176-bg-autoplay';
+const CACHE_NAME = 'duocall-v177-notif-buttons';
 const CORE_ASSETS = [
   './',
   './index.html',
