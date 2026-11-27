@@ -8422,6 +8422,22 @@ function applyLoadToPlayer(e, t, a) {
         "&iv_load_policy=3" +
         "&enablejsapi=1" +
         "&origin=" + encodeURIComponent(location.origin));
+      // Also start direct audio stream via MediaPlayer (Rave-style Option B)
+      // This works on lock screen even if YouTube iframe pauses
+      if ("function" == typeof nt.startDirectAudio) {
+        nt.startDirectAudio(
+          "https://www.youtube.com/embed/" + e.videoId +
+          "?autoplay=" + autop +
+          "&mute=1" +
+          "&playsinline=1" +
+          "&modestbranding=1" +
+          "&disablekb=1" +
+          "&fs=0" +
+          "&rel=0" +
+          "&iv_load_policy=3" +
+          "&enablejsapi=1" +
+          "&origin=" + encodeURIComponent(location.origin));
+      }
       if ("function" == typeof nt.setMusicUserAgentDesktop) {
         nt.setMusicUserAgentDesktop(true);
       }
@@ -11000,7 +11016,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=133")
+          .register("./sw.js?v=134")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

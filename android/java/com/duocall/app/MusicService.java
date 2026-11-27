@@ -5,13 +5,27 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.util.Log;
+
+import java.io.IOException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Foreground service for YouTube/radio playback. Keeps the WebView process
  * alive and holds a partial wake lock so audio keeps playing with the screen off.
+ *
+ * Supports two playback modes:
+ * 1. Headless WebView (YouTube embed) - controlled via JS bridge
+ * 2. Direct audio stream (MP3/HLS) - MediaPlayer based, works on lock screen
  *
  * This is separate from CallService on purpose: CallService is a microphone
  * foreground service, while media playback needs the mediaPlayback type on
@@ -28,6 +42,11 @@ public class MusicService extends Service {
     private static String sArtist = "Screen off pe music chal raha hai";
 
     private PowerManager.WakeLock wakeLock;
+
+    // MediaPlayer for direct audio stream playback (Option B)
+    private MediaPlayer mediaPlayer;
+    private String currentAudioUrl = null;
+    private boolean isMediaPlayerPlaying = false;
 
     /** Called from the WebView bridge; only refreshes text, never touches playback. */
     public static void updateMeta(android.content.Context context, String title, String artist) {
@@ -63,6 +82,25 @@ public class MusicService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String action = intent.getStringExtra("action");
+            String url = intent.getStringExtra("audio_url");
+            if (action != null) {
+                switch (action) {
+                    case "play_direct":
+                        if (url != null) {
+                            startDirectAudio(url);
+                        }
+                        break;
+                    case "pause_direct":
+                        pauseDirectAudio();
+                        break;
+                    case "stop_direct":
+                        stopDirectAudio();
+                        break;
+                }
+            }
+        }
         Notification n = buildNotification();
         try {
             if (Build.VERSION.SDK_INT >= 29) {
@@ -132,28 +170,145 @@ public class MusicService extends Service {
         return b.build();
     }
 
+    /**
+     * Start direct audio playback using MediaPlayer (Option B).
+     * Works on lock screen without WebView.
+     */
+    private void startDirectAudio(String url) {
+        stopDirectAudio();
+        try {
+            mediaPlayer = new MediaPlayer();
+            mediaPlayer.setAudioAttributes(
+                    new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+            );
+            mediaPlayer.setDataSource(this, Uri.parse(url));
+            mediaPlayer.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+            mediaPlayer.setOnPreparedListener(mp -> {
+                mp.start();
+                isMediaPlayerPlaying = true;
+                Log.d("MusicService", "Direct audio started playing");
+            });
+            mediaPlayer.setOnCompletionListener(mp -> {
+                isMediaPlayerPlaying = false;
+            });
+            mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                Log.e("MusicService", "Direct audio error: what=" + what + " extra=" + extra);
+                isMediaPlayerPlaying = false;
+                return false;
+            });
+            mediaPlayer.prepareAsync();
+            currentAudioUrl = url;
+        } catch (IOException e) {
+            Log.e("MusicService", "Failed to start direct audio", e);
+        }
+    }
+
+    private void pauseDirectAudio() {
+        if (mediaPlayer != null && isMediaPlayerPlaying) {
+            mediaPlayer.pause();
+            isMediaPlayerPlaying = false;
+        }
+    }
+
+    private void stopDirectAudio() {
+        if (mediaPlayer != null) {
+            try {
+                mediaPlayer.stop();
+            } catch (Exception ignored) {}
+            mediaPlayer.release();
+            mediaPlayer = null;
+        }
+        isMediaPlayerPlaying = false;
+        currentAudioUrl = null;
+    }
+
+    /**
+     * Extract YouTube audio stream URL from embed page HTML.
+     * Looks for url_encoded_fmt_stream_map in the page.
+     */
+    public static String extractYouTubeAudioUrl(String html) {
+        if (html == null || html.isEmpty()) return null;
+        try {
+            // Try to find url_encoded_fmt_stream_map
+            Pattern pattern = Pattern.compile("url_encoded_fmt_stream_map\"?:\\s*\"([^\"]+)\"");
+            Matcher matcher = pattern.matcher(html);
+            if (matcher.find()) {
+                String streamMap = matcher.group(1);
+                // URL decode the stream map
+                streamMap = java.net.URLDecoder.decode(streamMap, "UTF-8");
+                // Find the first audio-only or combined stream
+                String[] streams = streamMap.split(",");
+                for (String stream : streams) {
+                    String[] params = stream.split("&");
+                    String url = null;
+                    String type = null;
+                    String quality = null;
+                    for (String param : params) {
+                        String[] kv = param.split("=", 2);
+                        if (kv.length == 2) {
+                            switch (kv[0]) {
+                                case "url":
+                                    url = java.net.URLDecoder.decode(kv[1], "UTF-8");
+                                    break;
+                                case "type":
+                                    type = java.net.URLDecoder.decode(kv[1], "UTF-8");
+                                    break;
+                                case "quality":
+                                    quality = java.net.URLDecoder.decode(kv[1], "UTF-8");
+                                    break;
+                            }
+                        }
+                    }
+                    if (url != null && type != null) {
+                        // Prefer audio-only or webm/mp4
+                        if (type.contains("audio") || type.contains("webm") || type.contains("mp4")) {
+                            return url;
+                        }
+                    }
+                }
+                // If no specific audio found, return first URL
+                if (streams.length > 0) {
+                    String[] params = streams[0].split("&");
+                    for (String param : params) {
+                        String[] kv = param.split("=", 2);
+                        if (kv.length == 2 && kv[0].equals("url")) {
+                            return java.net.URLDecoder.decode(kv[1], "UTF-8");
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.e("MusicService", "Failed to extract YouTube audio URL", e);
+        }
+        return null;
+    }
+
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         try {
+            stopDirectAudio();
+        } catch (Throwable ignored) {}
+        try {
             stopSelf();
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
         super.onTaskRemoved(rootIntent);
     }
 
     @Override
     public void onDestroy() {
         sInstance = null;
+        stopDirectAudio();
         try {
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();
             }
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) {}
         try {
             stopForeground(true);
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) {}
         super.onDestroy();
     }
 

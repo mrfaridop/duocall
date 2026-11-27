@@ -39,6 +39,8 @@ import android.webkit.CookieManager;
 import android.widget.Toast;
 
 import java.io.InputStream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -387,6 +389,73 @@ public class MainActivity extends Activity {
                             } catch (Throwable ignored) {}
                         }
                     }, 3000);
+                    // Extract YouTube audio stream URL from the page for direct
+                    // MediaPlayer playback (Option B). This runs in background
+                    // WebView thread, so we need to post to main thread.
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                view.evaluateJavascript(
+                                        "(function(){try{" +
+                                        "var html=document.documentElement.outerHTML;" +
+                                        "var map=html.match(/url_encoded_fmt_stream_map\\\":\\s*\\\"([^\\\"]+)\\\"/);" +
+                                        "if(map){return map[1];}" +
+                                        "return '';}catch(e){return '';}})()",
+                                        new ValueCallback<String>() {
+                                            @Override
+                                            public void onReceiveValue(String result) {
+                                                try {
+                                                    if (result != null && !result.isEmpty()) {
+                                                        result = java.net.URLDecoder.decode(result, "UTF-8");
+                                                        String[] streams = result.split(",");
+                                                        for (String stream : streams) {
+                                                            String[] params = stream.split("&");
+                                                            String audioUrl = null;
+                                                            String type = null;
+                                                            for (String param : params) {
+                                                                String[] kv = param.split("=", 2);
+                                                                if (kv.length == 2) {
+                                                                    if (kv[0].equals("url")) {
+                                                                        audioUrl = java.net.URLDecoder.decode(kv[1], "UTF-8");
+                                                                    } else if (kv[0].equals("type")) {
+                                                                        type = java.net.URLDecoder.decode(kv[1], "UTF-8");
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (audioUrl != null && type != null) {
+                                                                if (type.contains("audio") || type.contains("webm") || type.contains("mp4")) {
+                                                                    // Start direct audio playback
+                                                                    Intent intent = new Intent(MainActivity.this, MusicService.class);
+                                                                    intent.setAction("play_direct");
+                                                                    intent.putExtra("audio_url", audioUrl);
+                                                                    startService(intent);
+                                                                    return;
+                                                                }
+                                                            }
+                                                        }
+                                                        // Fallback: use first URL
+                                                        if (streams.length > 0) {
+                                                            String[] params = streams[0].split("&");
+                                                            for (String param : params) {
+                                                                String[] kv = param.split("=", 2);
+                                                                if (kv.length == 2 && kv[0].equals("url")) {
+                                                                    String audioUrl = java.net.URLDecoder.decode(kv[1], "UTF-8");
+                                                                    Intent intent = new Intent(MainActivity.this, MusicService.class);
+                                                                    intent.setAction("play_direct");
+                                                                    intent.putExtra("audio_url", audioUrl);
+                                                                    startService(intent);
+                                                                    return;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } catch (Throwable ignored) {}
+                                            }
+                                        });
+                            } catch (Throwable ignored) {}
+                        }
+                    });
                 } catch (Throwable ignored) {}
             }
         });
@@ -1746,6 +1815,71 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void forceMusicResume() {
             doForceMusicResume();
+        }
+
+        /* ---- Direct audio stream playback (Option B) ----
+         * Plays YouTube audio directly via MediaPlayer, bypassing the WebView.
+         * Works on lock screen without needing the YouTube iframe player. */
+
+        @JavascriptInterface
+        public void startDirectAudio(final String url) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, MusicService.class);
+                        intent.setAction("play_direct");
+                        intent.putExtra("audio_url", url);
+                        startService(intent);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pauseDirectAudio() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, MusicService.class);
+                        intent.setAction("pause_direct");
+                        startService(intent);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopDirectAudio() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, MusicService.class);
+                        intent.setAction("stop_direct");
+                        startService(intent);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        /* Load a YouTube embed URL in the headless WebView, extract the direct
+         * audio stream URL from the page, and start MediaPlayer playback.
+         * This is the Rave-style approach: load YouTube page, extract stream URL,
+         * then play audio directly via MediaPlayer. */
+        @JavascriptInterface
+        public void loadYouTubeAndExtractAudio(final String url) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView != null && url != null && !url.isEmpty()) {
+                            musicWebView.loadUrl(url);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
         }
 
         @JavascriptInterface
