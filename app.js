@@ -11248,7 +11248,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=144")
+          .register("./sw.js?v=145")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
@@ -12368,6 +12368,19 @@ async function debugCollect() {
       rev: music.rev,
       peerSeen: music.peerSeenAt ? Math.round((Date.now() - music.peerSeenAt) / 1000) + "s ago" : "—",
     };
+  } catch (e) {}
+  try {
+    const nt = window.DuoCallNative;
+    if (nativeMusicMode() && nt && "function" == typeof nt.getNativeMusicDebug) {
+      const dbg = JSON.parse(nt.getNativeMusicDebug() || "{}");
+      e.music.nativePlaying = dbg.playing ? "yes" : "no";
+      e.music.nativeStatus = dbg.status || "—";
+      e.music.streamUrl = dbg.streamUrl || "—";
+      e.music.nativeLogs = (dbg.logs || []).slice(-8);
+    } else {
+      e.music.nativePlaying = "—";
+      e.music.nativeStatus = "not native";
+    }
   } catch (e) {}
   try {
     const t = navigator;

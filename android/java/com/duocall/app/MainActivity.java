@@ -1922,6 +1922,15 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getNativeMusicDebug() {
+            try {
+                return MusicService.getDebugJson();
+            } catch (Throwable t) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
         public void seekDirectAudio(final double seconds) {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override

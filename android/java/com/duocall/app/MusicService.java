@@ -59,6 +59,37 @@ public class MusicService extends Service {
     private static volatile boolean sMuted = false;
     private static final List<QueueItem> sQueue = new ArrayList<>();
     private static volatile int sQueueIndex = 0;
+    private static final List<String> sLogs = new ArrayList<>();
+    private static volatile String sStreamUrl = null;
+
+    static void log(String msg) {
+        try {
+            String line = "[" + java.text.SimpleDateFormat.getTimeInstance().format(new java.util.Date()) + "] " + msg;
+            synchronized (sLogs) {
+                sLogs.add(line);
+                if (sLogs.size() > 60) sLogs.remove(0);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Returns JSON: player state, stream URL, last 60 logs. */
+    public static String getDebugJson() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{");
+        sb.append("\"playing\":").append(isNativePlaying());
+        sb.append(",\"streamUrl\":\"").append(sStreamUrl == null ? "" : sStreamUrl).append("\"");
+        sb.append(",\"status\":\"").append(sStatus).append("\"");
+        sb.append(",\"logs\":[");
+        synchronized (sLogs) {
+            for (int i = 0; i < sLogs.size(); i++) {
+                if (i > 0) sb.append(",");
+                sb.append("\"").append(sLogs.get(i).replace("\\", "\\\\").replace("\"", "\\\"")).append("\"");
+            }
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
 
     static class QueueItem {
         final String videoId;
@@ -437,8 +468,11 @@ public class MusicService extends Service {
             }
             final String resolved = streamUrl;
             if (resolved != null && !resolved.isEmpty()) {
+                sStreamUrl = resolved;
+                log("stream resolved: " + resolved.substring(Math.max(0, resolved.length() - 60)));
                 mainHandler.post(() -> playDirectAudio(resolved));
             } else {
+                log("stream resolve FAILED");
                 sStatus = "Stream blocked — retry";
                 Log.w("MusicService", "No direct stream for " + videoId);
                 mainHandler.post(() -> {
@@ -581,6 +615,7 @@ public class MusicService extends Service {
                 currentStreamUrl = url;
                 exoPlayer.setMediaItem(MediaItem.fromUri(url));
                 exoPlayer.prepare();
+                log("exoPlayer setMediaItem+prepare");
             }
             exoPlayer.setVolume(sMuted ? 0f : Math.max(0f, Math.min(1f, sVolume / 100f)));
             exoPlayer.play();
@@ -588,8 +623,10 @@ public class MusicService extends Service {
             updatePlaybackState(PlaybackState.STATE_PLAYING);
             refreshNotification();
             scheduleFallbackCheck(url);
+            log("exoPlayer.play() called");
         } catch (Throwable t) {
             Log.e("MusicService", "ExoPlayer play failed", t);
+            log("exoPlayer play FAILED: " + t.getMessage());
             if (url != null && !url.isEmpty()) startFallback(url);
         }
     }
@@ -609,6 +646,7 @@ public class MusicService extends Service {
             } catch (Throwable ignored) {
             }
             if (!ok) {
+                log("ExoPlayer silent after 5s — switching to MediaPlayer fallback");
                 Log.w("MusicService", "ExoPlayer silent after 5s — switching to MediaPlayer fallback");
                 startFallback(url);
             }
@@ -638,6 +676,7 @@ public class MusicService extends Service {
 
     private void startFallback(final String url) {
         if (url == null || url.isEmpty()) return;
+        log("startFallback(MediaPlayer) for: " + url.substring(Math.max(0, url.length() - 60)));
         mainHandler.post(() -> {
             try {
                 if (exoPlayer != null) exoPlayer.pause();
@@ -660,12 +699,15 @@ public class MusicService extends Service {
                         sStatus = "Playing (native fallback)";
                         updatePlaybackState(PlaybackState.STATE_PLAYING);
                         refreshNotification();
+                        log("MediaPlayer started playing");
                     } catch (Throwable t) {
                         Log.e("MusicService", "fallback start failed", t);
+                        log("fallback start failed: " + t.getMessage());
                     }
                 });
                 mp.setOnErrorListener((player, what, extra) -> {
                     Log.e("MusicService", "fallback error what=" + what + " extra=" + extra);
+                    log("fallback error what=" + what + " extra=" + extra);
                     sFallbackActive = false;
                     sStatus = "Stream error — Retry stream";
                     refreshNotification();
@@ -673,8 +715,10 @@ public class MusicService extends Service {
                 });
                 fallbackPlayer = mp;
                 mp.prepareAsync();
+                log("MediaPlayer prepareAsync() called");
             } catch (Throwable t) {
                 Log.e("MusicService", "fallback init failed", t);
+                log("fallback init failed: " + t.getMessage());
                 sStatus = "Stream error — Retry stream";
                 refreshNotification();
             }
