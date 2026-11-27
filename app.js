@@ -4214,7 +4214,14 @@ window.DuoCallMusicAction = function (e) {
       if (music.playing) return void toggleMusicPlayback();
       if (radioState.playing) return void stopRadio();
     } else if ("play" === e) {
-      if (!music.playing) return void toggleMusicPlayback();
+      if (!music.playing) {
+        toggleMusicPlayback();
+        // Also force-resume headless WebView directly (Rave-style)
+        const nt = window.DuoCallNative;
+        if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
+          nt.musicWebViewAutoPlay();
+        }
+      }
     } else if ("next" === e) {
       return void skipMusicItem(1);
     } else if ("prev" === e) {
@@ -10991,7 +10998,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=131")
+          .register("./sw.js?v=132")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

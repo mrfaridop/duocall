@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v179-notif-mediastyle';
+const CACHE_NAME = 'duocall-v180-notif-playfix';
 const CORE_ASSETS = [
   './',
   './index.html',
