@@ -8419,6 +8419,8 @@ function applyLoadToPlayer(e, t, a) {
         "&disablekb=1" +
         "&fs=0" +
         "&rel=0" +
+        "&iv_load_policy=3" +
+        "&enablejsapi=1" +
         "&origin=" + encodeURIComponent(location.origin));
       if ("function" == typeof nt.setMusicUserAgentDesktop) {
         nt.setMusicUserAgentDesktop(true);
@@ -10998,7 +11000,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=132")
+          .register("./sw.js?v=133")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

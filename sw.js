@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v180-notif-playfix';
+const CACHE_NAME = 'duocall-v181-youtube-lockscreen';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -35,6 +35,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.CookieManager;
 import android.widget.Toast;
 
 import java.io.InputStream;
@@ -54,8 +55,15 @@ public class MainActivity extends Activity {
     public static final String EXTRA_NATIVE_URL = "native_url";
     public static final String ACTION_ACCEPT = "accept";
     public static final String ACTION_MUSIC_PAUSE = "music_pause";
+    public static final String ACTION_MUSIC_PLAY = "music_play";
+    public static final String ACTION_MUSIC_PREV = "music_prev";
+    public static final String ACTION_MUSIC_NEXT = "music_next";
 
     private WebView webView;
+    /* Headless YouTube/WebView player that runs on the application context so
+     * audio keeps playing when the activity is paused / screen off / PiP. It is
+     * never attached to a window; it only decodes audio. */
+    private WebView musicWebView;
     private ValueCallback<Uri[]> filePathCallback;
     private long lastBackPress = 0;
     private static volatile WebView sWebView;
@@ -68,6 +76,7 @@ public class MainActivity extends Activity {
     private boolean pageLoaded = false;
     private String pendingJs = null;
     private boolean musicActive = false;
+    private boolean rendererPriorityWaived = false;
 
     private AudioManager audioManager;
     private BluetoothAdapter bluetoothAdapter;
@@ -252,6 +261,10 @@ public class MainActivity extends Activity {
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
+        // Screen lock / Home press: keep WebView renderer alive so music doesn't stop.
+        try {
+            evalJs("window.DuoCallNative && window.DuoCallNative.setRendererPriority && window.DuoCallNative.setRendererPriority(true)");
+        } catch (Throwable ignored) {}
         maybeEnterPip();
     }
 
@@ -261,6 +274,13 @@ public class MainActivity extends Activity {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         // The web layer switches to a clean video-only layout while floating.
         evalJs("window.DuoCallPip && window.DuoCallPip(" + isInPictureInPictureMode + ")");
+        if (!isInPictureInPictureMode) {
+            // PiP can pause the YouTube iframe; resume it on the way back.
+            evalJs("window.DuoCallResumeMusic && window.DuoCallResumeMusic()");
+            try {
+                doForceMusicResume();
+            } catch (Throwable ignored) {}
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -288,6 +308,90 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");
+
+        /* ---- Headless music WebView (Rave-style HeadlessYTWebView) ----
+         * Runs on the application context so YouTube audio keeps playing when
+         * the activity is paused, screen is off, or the app is in PiP. Never
+         * attached to a window — audio only. */
+        musicWebView = new WebView(getApplicationContext());
+        WebSettings ms = musicWebView.getSettings();
+        ms.setJavaScriptEnabled(true);
+        ms.setDomStorageEnabled(true);
+        ms.setDatabaseEnabled(true);
+        ms.setMediaPlaybackRequiresUserGesture(false);
+        ms.setUseWideViewPort(true);
+        ms.setLoadWithOverviewMode(true);
+        ms.setAllowFileAccess(false);
+        ms.setAllowContentAccess(true);
+        ms.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // Desktop user agent so YouTube serves the desktop player (better
+        // background behaviour than the mobile player).
+        ms.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 "
+                + "Safari/537.36 DuoCallAPK/1.0");
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            try {
+                musicWebView.setRendererPriorityPolicy(
+                        android.webkit.WebView.RENDERER_PRIORITY_WAIVED, true);
+            } catch (Throwable ignored) {
+            }
+        }
+        musicWebView.setFocusable(false);
+        musicWebView.setFocusableInTouchMode(false);
+        // Sync cookies for YouTube domain so embedded player can authenticate
+        // and persist session (Rave-style YoutubeCookieUtils equivalent).
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setCookie("https://www.youtube.com", "CONSENT=YES+cb.20210720-07-p0.en+FX+410");
+            cm.setCookie("https://www.youtube.com", "VISITOR_INFO1_LIVE=DuoCallAPK");
+            cm.setCookie("https://youtube.com", "CONSENT=YES+cb.20210720-07-p0.en+FX+410");
+            cm.setCookie("https://youtube.com", "VISITOR_INFO1_LIVE=DuoCallAPK");
+            CookieManager.getInstance().flush();
+        } catch (Throwable ignored) {}
+        musicWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                // Inject auto-play script into YouTube embed page so playback
+                // starts without requiring a user gesture. Retry multiple times
+                // because YouTube may not be ready on first attempt.
+                try {
+                    view.evaluateJavascript(
+                            "(function(){try{" +
+                            "var v=document.querySelector('video');" +
+                            "if(v){v.muted=true;v.play();}" +
+                            "var yt=document.querySelector('iframe');" +
+                            "if(yt&&yt.contentWindow){yt.contentWindow.postMessage('*','*');}" +
+                            "return 'injected';}catch(e){return e.message;}})()",
+                            null);
+                    // Retry after 1s, 3s, 5s — YouTube may need time to render
+                    final WebView fv = view;
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                fv.evaluateJavascript(
+                                        "(function(){try{var v=document.querySelector('video');if(v&&v.paused){v.muted=true;v.play();}return '1';}catch(e){return '0';}})()",
+                                        null);
+                            } catch (Throwable ignored) {}
+                        }
+                    }, 1000);
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                fv.evaluateJavascript(
+                                        "(function(){try{var v=document.querySelector('video');if(v&&v.paused){v.muted=true;v.play();}return '1';}catch(e){return '0';}})()",
+                                        null);
+                            } catch (Throwable ignored) {}
+                        }
+                    }, 3000);
+                } catch (Throwable ignored) {}
+            }
+        });
+        musicWebView.setWebChromeClient(new WebChromeClient());
+
         webView.setWebViewClient(new WebViewClient() {
             /**
              * PHASE 1 — native-first asset serving.
@@ -532,10 +636,14 @@ public class MainActivity extends Activity {
             webView.postDelayed(() -> {
                 try {
                     webView.evaluateJavascript(
-                            "(function(){try{return !!(window.DuoCallResume && window.DuoCallResume());}catch(e){return false;}})()",
+                            "(function(){try{window.DuoCallResume&&window.DuoCallResume();window.DuoCallResumeMusic&&window.DuoCallResumeMusic();return true;}catch(e){return false;}})()",
                             null);
                 } catch (Throwable ignored) {}
             }, 80);
+            // Force-resume music on headless WebView (screen lock / background recovery).
+            try {
+                doForceMusicResume();
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -573,6 +681,12 @@ public class MainActivity extends Activity {
             runJsWhenReady("window.DuoCallNativeAccept && window.DuoCallNativeAccept()");
         } else if (ACTION_MUSIC_PAUSE.equals(action)) {
             runJsWhenReady("window.DuoCallMusicAction && window.DuoCallMusicAction('pause')");
+        } else if (ACTION_MUSIC_PLAY.equals(action)) {
+            runJsWhenReady("window.DuoCallMusicAction && window.DuoCallMusicAction('play')");
+        } else if (ACTION_MUSIC_PREV.equals(action)) {
+            runJsWhenReady("window.DuoCallMusicAction && window.DuoCallMusicAction('prev')");
+        } else if (ACTION_MUSIC_NEXT.equals(action)) {
+            runJsWhenReady("window.DuoCallMusicAction && window.DuoCallMusicAction('next')");
         }
     }
 
@@ -586,6 +700,49 @@ public class MainActivity extends Activity {
         }
         runJsWhenReady("window.DuoCallNativeNotificationClick && window.DuoCallNativeNotificationClick("
                 + JSONObject.quote(url) + ")");
+    }
+
+    /**
+     * Handle music action from notification buttons without opening the app.
+     * Sends JS directly to the WebView so play/pause/prev/next work from the
+     * notification panel.
+     */
+    public static void handleMusicActionFromNotification(final String action) {
+        if (sWebView == null) return;
+        final String js =
+                "(function(){try{window.DuoCallMusicAction&&window.DuoCallMusicAction('" +
+                        action + "');return '1';}catch(e){return '0';}})()";
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sWebView.evaluateJavascript(js, null);
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    /* Force-resume music on headless WebView + main WebView. Called from onResume,
+     * PiP exit, and the JS bridge. */
+    private void doForceMusicResume() {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (musicWebView != null) {
+                        musicWebView.evaluateJavascript(
+                                "(function(){try{var v=document.querySelector('video');if(v){if(v.paused){v.play();}return '1';}return '0';}catch(e){return '0';}})()",
+                                null);
+                    }
+                } catch (Throwable ignored) {
+                }
+                // Also resume on the main WebView (YouTube iframe).
+                try {
+                    evalJs("(function(){try{window.DuoCallResumeMusic&&window.DuoCallResumeMusic();return '1';}catch(e){return '0';}})()");
+                } catch (Throwable ignored) {
+                }
+            }
+        });
     }
 
     /** True only for the exact DuoCall host or its real subdomains (not evilprivate-...). */
@@ -1373,6 +1530,222 @@ public class MainActivity extends Activity {
                     }
                 }
             });
+        }
+
+        /* ---- Renderer priority (Rave: setRendererPriorityPolicy WAIVED) ----
+         * Tells Android to keep the WebView renderer alive in the background
+         * so YouTube audio does not stop when the screen turns off. */
+        @JavascriptInterface
+        public void setRendererPriority(final boolean waived) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (waived && !rendererPriorityWaived) {
+                            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                                webView.setRendererPriorityPolicy(
+                                        android.webkit.WebView.RENDERER_PRIORITY_WAIVED, true);
+                            }
+                            rendererPriorityWaived = true;
+                        } else if (!waived && rendererPriorityWaived) {
+                            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                                // 0 = RENDERER_PRIORITY_NORMAL (not exposed as a
+                                // constant on all API levels), waived=false.
+                                webView.setRendererPriorityPolicy(0, false);
+                            }
+                            rendererPriorityWaived = false;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        /* ---- Headless music WebView ----
+         * Load a URL (e.g. YouTube watch/embed) in the background WebView so
+         * audio keeps playing when the main activity is paused / screen off. */
+        @JavascriptInterface
+        public void loadMusicUrl(final String url) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView != null && url != null && !url.isEmpty()) {
+                            musicWebView.loadUrl(url);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void musicWebViewPlay() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView != null) {
+                            musicWebView.evaluateJavascript(
+                                    "(function(){try{var v=document.querySelector('video');if(v&&v.paused)v.play();return '1';}catch(e){return '0';}})()",
+                                    null);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void musicWebViewPause() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView != null) {
+                            musicWebView.evaluateJavascript(
+                                    "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}catch(e){return '0';}})()",
+                                    null);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setMusicUserAgentDesktop(final boolean desktop) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView != null) {
+                            WebSettings ms = musicWebView.getSettings();
+                            if (desktop) {
+                                ms.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                        + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 "
+                                        + "Safari/537.36 DuoCallAPK/1.0");
+                            } else {
+                                ms.setUserAgentString(ms.getUserAgentString() + " DuoCallAPK/1.0");
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        /* Load a YouTube embed URL in the headless WebView and inject an
+         * auto-play script once the page finishes loading, so playback starts
+         * without requiring a user gesture. */
+        @JavascriptInterface
+        public void loadMusicUrlAutoPlay(final String url) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView != null && url != null && !url.isEmpty()) {
+                            musicWebView.loadUrl(url);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        /* Force-resume playback in the headless music WebView. Called from JS
+         * when music resumes after screen-off / PiP / background. Tries multiple
+         * times because YouTube embed may block autoplay on first attempt. */
+        @JavascriptInterface
+        public void musicWebViewAutoPlay() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView == null) return;
+                        final WebView fv = musicWebView;
+                        final String js =
+                                "(function(){try{" +
+                                "var v=document.querySelector('video');" +
+                                "if(v&&v.paused){v.muted=true;v.play();return '1';}" +
+                                "return '0';}catch(e){return '0';}})()";
+                        fv.evaluateJavascript(js, null);
+                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                try { fv.evaluateJavascript(js, null); } catch (Throwable ignored) {}
+                            }
+                        }, 800);
+                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                try { fv.evaluateJavascript(js, null); } catch (Throwable ignored) {}
+                            }
+                        }, 2000);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        /* Execute arbitrary JavaScript in the headless music WebView. Used to
+         * interact with the YouTube embed player (play, pause, seek, etc.). */
+        @JavascriptInterface
+        public void musicWebViewExecuteJS(final String js) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (musicWebView != null && js != null && !js.isEmpty()) {
+                            musicWebView.evaluateJavascript(js, null);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        /* Get the current video state from the headless WebView. Returns a
+         * JSON string: {"paused":true,"currentTime":12.5,"duration":240.0} */
+        @JavascriptInterface
+        public String musicWebViewGetVideoState() {
+            try {
+                if (musicWebView == null) return "{}";
+                final String[] result = {""};
+                final java.util.concurrent.CountDownLatch latch =
+                        new java.util.concurrent.CountDownLatch(1);
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            musicWebView.evaluateJavascript(
+                                    "(function(){try{var v=document.querySelector('video');" +
+                                    "if(!v)return JSON.stringify({paused:true,currentTime:0,duration:0});" +
+                                    "return JSON.stringify({" +
+                                    "paused:v.paused," +
+                                    "currentTime:v.currentTime," +
+                                    "duration:v.duration" +
+                                    "});}catch(e){return JSON.stringify({error:e.message});}})()",
+                                    new ValueCallback<String>() {
+                                        @Override
+                                        public void onReceiveValue(String value) {
+                                            result[0] = value;
+                                            latch.countDown();
+                                        }
+                                    });
+                        } catch (Throwable ignored) {
+                            result[0] = "{}";
+                            latch.countDown();
+                        }
+                    }
+                });
+                try { latch.await(2000, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            } catch (Throwable ignored) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void forceMusicResume() {
+            doForceMusicResume();
         }
 
         @JavascriptInterface
