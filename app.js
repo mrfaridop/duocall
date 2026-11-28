@@ -4145,9 +4145,11 @@ function notifyNativeMusicState(e) {
     if ("function" == typeof t.musicWebViewExecuteJS) {
       if (e) {
         t.musicWebViewAutoPlay();
+        startMusicBackgroundCheck();
       } else {
         t.musicWebViewExecuteJS(
-          "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}catch(e){return '0';}})()");
+          "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}}catch(e){return '0';}})()");
+        stopMusicBackgroundCheck();
       }
     }
   } catch (e) {}
@@ -8429,6 +8431,7 @@ function resumeMusicIfNeeded() {
       const nt = window.DuoCallNative;
       if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
         nt.musicWebViewAutoPlay();
+        startMusicBackgroundCheck();
         // After auto-play retries, check if YouTube is actually playing.
         // If not, show clear error instead of fake "playing" state.
         setTimeout(() => {
@@ -10145,6 +10148,33 @@ function releaseMusicWakeLock() {
       nt.musicWebViewReleaseWakeLock();
   } catch (e) {}
 }
+
+/* Background check: har 5 second par check karega ki YouTube iframe play
+ * ho raha hai ya pause. Agar pause/error ho toh auto-resume karega.
+ * Screen lock / background mein YouTube iframe pause ho jata hai, isliye
+ * ye check zaroori hai. */
+let musicBgCheckTimer = null;
+function startMusicBackgroundCheck() {
+  if (musicBgCheckTimer) return;
+  musicBgCheckTimer = setInterval(() => {
+    try {
+      if (!music.playing) return;
+      const nt = window.DuoCallNative;
+      if (!nt || "function" != typeof nt.musicWebViewCheckPlaying) return;
+      const state = JSON.parse(nt.musicWebViewCheckPlaying() || "{}");
+      if (state.paused || state.error && state.error !== "none") {
+        // Video paused or error — force resume
+        nt.musicWebViewAutoPlay();
+      }
+    } catch (e) {}
+  }, 5000);
+}
+function stopMusicBackgroundCheck() {
+  if (musicBgCheckTimer) {
+    clearInterval(musicBgCheckTimer);
+    musicBgCheckTimer = null;
+  }
+}
 function startMusicProgressLoop() {
   musicProgressTimer ||
     (musicProgressTimer = setInterval(() => {
@@ -10879,7 +10909,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=157")
+          .register("./sw.js?v=158")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
