@@ -1,11 +1,11 @@
-const CACHE_NAME = 'duocall-v206-bg-check';
+const CACHE_NAME = 'duocall-v207-simple-bg';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=156',
+  './app.js?v=157',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',
