@@ -567,17 +567,6 @@ public class MainActivity extends Activity {
             SimCallStatus.checkRecent(this);
         } catch (Throwable ignored) {
         }
-        if (Build.VERSION.SDK_INT >= 27) {
-            setShowWhenLocked(true);
-            setTurnScreenOn(true);
-        } else {
-            try {
-                getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                        | android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
-            } catch (Throwable ignored) {
-            }
-        }
-
         requestRuntimePermissions();
         maybeAskBackgroundPermissions();
         maybeAskFullScreenIntentPermission();
