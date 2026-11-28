@@ -10116,12 +10116,14 @@ function switchMusicRoom() {
     updateMusicSyncStatus());
 }
 async function requestMusicWakeLock() {
-  // In the APK the native MusicService holds a partial wake lock, which keeps
-  // the CPU/WebView alive without forcing the screen to stay on.
+  // Acquire native partial wake lock so CPU/WebView stays alive for audio
+  // even when screen is off.
   try {
     const n = window.DuoCallNative;
-    if (n && "function" == typeof n.setMusicActive) return;
+    if (n && "function" == typeof n.musicWebViewAcquireWakeLock)
+      n.musicWebViewAcquireWakeLock();
   } catch (e) {}
+  // Browser wake lock as backup (keeps screen on, not CPU).
   if ("wakeLock" in navigator && !musicWakeLock)
     try {
       ((musicWakeLock = await navigator.wakeLock.request("screen")),
@@ -10877,7 +10879,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=152")
+          .register("./sw.js?v=153")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

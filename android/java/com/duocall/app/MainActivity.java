@@ -1504,6 +1504,23 @@ public class MainActivity extends Activity {
                     try {
                         musicActive = active;
                         updatePipParams();
+                        if (active) {
+                            // Start foreground service so Android doesn't kill the app
+                            // when screen is off / app is in background.
+                            Intent svc = new Intent(MainActivity.this, MusicService.class);
+                            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                                startForegroundService(svc);
+                            } else {
+                                startService(svc);
+                            }
+                            acquireMusicWakeLock();
+                        } else {
+                            // Stop foreground service when music stops.
+                            try {
+                                stopService(new Intent(MainActivity.this, MusicService.class));
+                            } catch (Throwable ignored) {}
+                            releaseMusicWakeLock();
+                        }
                     } catch (Throwable ignored) {
                     }
                 }
@@ -1741,7 +1758,7 @@ public class MainActivity extends Activity {
                 if (pm != null) {
                     musicWakeLock = pm.newWakeLock(
                             android.os.PowerManager.PARTIAL_WAKE_LOCK, "DuoCallMusicWakeLock");
-                    musicWakeLock.acquire(10 * 60 * 1000); // 10 minutes max
+                    musicWakeLock.acquire(); // No timeout — release only when music stops
                 }
             } catch (Throwable ignored) {}
         }
@@ -1810,6 +1827,11 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
                 return "{}";
             }
+        }
+
+        @JavascriptInterface
+        public void musicWebViewAcquireWakeLock() {
+            acquireMusicWakeLock();
         }
 
         @JavascriptInterface
