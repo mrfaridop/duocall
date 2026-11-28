@@ -1,11 +1,11 @@
-const CACHE_NAME = 'duocall-v202-bg-audio-fix';
+const CACHE_NAME = 'duocall-v203-lock-screen-fix';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=152',
+  './app.js?v=153',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',

@@ -10879,7 +10879,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=154")
+          .register("./sw.js?v=155")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);

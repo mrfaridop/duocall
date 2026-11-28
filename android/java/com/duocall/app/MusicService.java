@@ -50,14 +50,8 @@ public class MusicService extends Service {
     }
 
     private Notification buildNotification() {
-        Intent open = new Intent(this, MainActivity.class);
-        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= 23) {
-            piFlags |= PendingIntent.FLAG_IMMUTABLE;
-        }
-        PendingIntent pi = PendingIntent.getActivity(this, 30, open, piFlags);
-
+        // NO content intent — tapping the notification does NOT open MainActivity
+        // on lock screen. Only media controls (Play/Pause/Next/Prev) appear.
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             b = new Notification.Builder(this, CHANNEL_ID);
@@ -69,7 +63,6 @@ public class MusicService extends Service {
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(true)
                 .setShowWhen(false)
-                .setContentIntent(pi)
                 .build();
     }
 }
