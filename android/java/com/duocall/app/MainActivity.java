@@ -71,7 +71,6 @@ public class MainActivity extends Activity {
     private static volatile WebView sWebView;
     private static volatile boolean sPageLoaded = false;
     private static volatile boolean sTaskRemoved = false;
-    private static volatile boolean sBatteryPromptShown = false;
     /* True only while the activity is actually in front of the user. The
        WebView can stay alive in the background (Home button) while its page
        cannot ring, so the native listener must not treat "alive" as "visible". */
@@ -390,73 +389,7 @@ public class MainActivity extends Activity {
                             } catch (Throwable ignored) {}
                         }
                     }, 3000);
-                    // Extract YouTube audio stream URL from the page for direct
-                    // MediaPlayer playback (Option B). This runs in background
-                    // WebView thread, so we need to post to main thread.
-                    new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                view.evaluateJavascript(
-                                        "(function(){try{" +
-                                        "var html=document.documentElement.outerHTML;" +
-                                        "var map=html.match(/url_encoded_fmt_stream_map\\\":\\s*\\\"([^\\\"]+)\\\"/);" +
-                                        "if(map){return map[1];}" +
-                                        "return '';}catch(e){return '';}})()",
-                                        new ValueCallback<String>() {
-                                            @Override
-                                            public void onReceiveValue(String result) {
-                                                try {
-                                                    if (result != null && !result.isEmpty()) {
-                                                        result = java.net.URLDecoder.decode(result, "UTF-8");
-                                                        String[] streams = result.split(",");
-                                                        for (String stream : streams) {
-                                                            String[] params = stream.split("&");
-                                                            String audioUrl = null;
-                                                            String type = null;
-                                                            for (String param : params) {
-                                                                String[] kv = param.split("=", 2);
-                                                                if (kv.length == 2) {
-                                                                    if (kv[0].equals("url")) {
-                                                                        audioUrl = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                                                                    } else if (kv[0].equals("type")) {
-                                                                        type = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                                                                    }
-                                                                }
-                                                            }
-                                                            if (audioUrl != null && type != null) {
-                                                                if (type.contains("audio") || type.contains("webm") || type.contains("mp4")) {
-                                                                    // Start direct audio playback
-                                                                    Intent intent = new Intent(MainActivity.this, MusicService.class);
-                                                                    intent.putExtra("action", "play_direct");
-                                                                    intent.putExtra("audio_url", audioUrl);
-                                                                    startService(intent);
-                                                                    return;
-                                                                }
-                                                            }
-                                                        }
-                                                        // Fallback: use first URL
-                                                        if (streams.length > 0) {
-                                                            String[] params = streams[0].split("&");
-                                                            for (String param : params) {
-                                                                String[] kv = param.split("=", 2);
-                                                                if (kv.length == 2 && kv[0].equals("url")) {
-                                                                    String audioUrl = java.net.URLDecoder.decode(kv[1], "UTF-8");
-                                                                    Intent intent = new Intent(MainActivity.this, MusicService.class);
-                                                                    intent.putExtra("action", "play_direct");
-                                                                    intent.putExtra("audio_url", audioUrl);
-                                                                    startService(intent);
-                                                                    return;
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                } catch (Throwable ignored) {}
-                                            }
-                                        });
-                            } catch (Throwable ignored) {}
-                        }
-                    });
+
                 } catch (Throwable ignored) {}
             }
         });
@@ -788,22 +721,6 @@ public class MainActivity extends Activity {
                 try {
                     sWebView.evaluateJavascript(js, null);
                 } catch (Throwable ignored) {}
-            }
-        });
-    }
-
-    /** Tell JS that native Next/Prev changed the queue index. */
-    public static void notifyMusicQueueIndex(final int index) {
-        if (sWebView == null) return;
-        new Handler(Looper.getMainLooper()).post(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    sWebView.evaluateJavascript(
-                            "(function(){try{window.DuoCallNativeMusicIndex&&window.DuoCallNativeMusicIndex("
-                                    + index + ");return '1';}catch(e){return '0';}})()", null);
-                } catch (Throwable ignored) {
-                }
             }
         });
     }
@@ -1548,11 +1465,6 @@ public class MainActivity extends Activity {
                             startCallAudio();
                             updatePipParams();
                             Notifications.cancelIncoming(MainActivity.this);
-                            // A call takes over audio; stop the media foreground service.
-                            try {
-                                stopService(new Intent(MainActivity.this, MusicService.class));
-                            } catch (Throwable ignored) {
-                            }
                             Intent svc = new Intent(MainActivity.this, CallService.class);
                             if (Build.VERSION.SDK_INT >= 26) {
                                 startForegroundService(svc);
@@ -1588,17 +1500,6 @@ public class MainActivity extends Activity {
                     try {
                         musicActive = active;
                         updatePipParams();
-                        Intent svc = new Intent(MainActivity.this, MusicService.class);
-                        if (active) {
-                            if (Build.VERSION.SDK_INT >= 26) {
-                                startForegroundService(svc);
-                            } else {
-                                startService(svc);
-                            }
-                        } else {
-                            MusicService.pauseNativeAudio();
-                            stopService(svc);
-                        }
                     } catch (Throwable ignored) {
                     }
                 }
@@ -1607,16 +1508,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setMusicMeta(final String title, final String artist, final String artworkUrl) {
-            Handler h = new Handler(Looper.getMainLooper());
-            h.post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        MusicService.updateMeta(MainActivity.this, title, artist, artworkUrl);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
+            // No-op: ExoPlayer removed, metadata handled by WebView/iframe only.
         }
 
         /* ---- Renderer priority (Rave: setRendererPriorityPolicy WAIVED) ----
@@ -1835,179 +1727,7 @@ public class MainActivity extends Activity {
             doForceMusicResume();
         }
 
-        /* ---- Direct audio stream playback (Option B) ----
-         * Plays YouTube audio directly via MediaPlayer, bypassing the WebView.
-         * Works on lock screen without needing the YouTube iframe player. */
 
-        @JavascriptInterface
-        public void startDirectAudio(final String value) {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.putExtra("action", "play_direct");
-                        // app.js passes a YouTube video ID (no scheme). If it is
-                        // a full URL, treat it as a resolved audio stream.
-                        if (value != null && (value.startsWith("http://") || value.startsWith("https://"))) {
-                            intent.putExtra("audio_url", value);
-                        } else {
-                            intent.putExtra("video_id", value);
-                        }
-                        startService(intent);
-                    } catch (Throwable ignored) {}
-                }
-            });
-        }
-
-        /** True when ExoPlayer is the active audio source; JS keeps the
-         * YouTube iframe muted in that case so screen-off never cuts sound. */
-        @JavascriptInterface
-        public boolean isNativeAudioPlaying() {
-            try { return MusicService.isNativePlaying(); } catch (Throwable t) { return false; }
-        }
-
-        /** Resume ExoPlayer without re-resolving the stream. */
-        @JavascriptInterface
-        public void resumeDirectAudio() {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.putExtra("action", "resume_direct");
-                        startService(intent);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-        }
-
-        /** JS sends its full queue so lock-screen Next/Prev work natively. */
-        /** Ask once to exempt DuoCall from Doze so screen-off music is never cut. */
-        @JavascriptInterface
-        public void requestBatteryOptimizationExempt() {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        if (Build.VERSION.SDK_INT < 26 || sBatteryPromptShown) return;
-                        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-                        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
-                        Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                        i.setData(Uri.parse("package:" + getPackageName()));
-                        sBatteryPromptShown = true;
-                        startActivity(i);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void setNativeQueue(final String json) {
-            try {
-                MusicService.setQueueJson(json);
-            } catch (Throwable ignored) {
-            }
-        }
-
-        @JavascriptInterface
-        public String getNativeMusicState() {
-            try {
-                return MusicService.getStateJson();
-            } catch (Throwable t) {
-                return "{}";
-            }
-        }
-
-        @JavascriptInterface
-        public String getNativeMusicDebug() {
-            try {
-                return MusicService.getDebugJson();
-            } catch (Throwable t) {
-                return "{}";
-            }
-        }
-
-        @JavascriptInterface
-        public void seekDirectAudio(final double seconds) {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.putExtra("action", "seek_direct");
-                        intent.putExtra("position_ms", (int) (Math.max(0, seconds) * 1000));
-                        startService(intent);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void setMusicVolume(final int volume, final boolean muted) {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.putExtra("action", "volume_direct");
-                        intent.putExtra("volume", volume);
-                        intent.putExtra("muted", muted);
-                        startService(intent);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void pauseDirectAudio() {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.putExtra("action", "pause_direct");
-                        startService(intent);
-                    } catch (Throwable ignored) {}
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void stopDirectAudio() {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        Intent intent = new Intent(MainActivity.this, MusicService.class);
-                        intent.putExtra("action", "stop_direct");
-                        startService(intent);
-                    } catch (Throwable ignored) {}
-                }
-            });
-        }
-
-        /* Load a YouTube embed URL in the headless WebView, extract the direct
-         * audio stream URL from the page, and start MediaPlayer playback.
-         * This is the Rave-style approach: load YouTube page, extract stream URL,
-         * then play audio directly via MediaPlayer. */
-        @JavascriptInterface
-        public void loadYouTubeAndExtractAudio(final String url) {
-            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        if (musicWebView != null && url != null && !url.isEmpty()) {
-                            musicWebView.loadUrl(url);
-                        }
-                    } catch (Throwable ignored) {}
-                }
-            });
-        }
 
         @JavascriptInterface
         public String listAudioDevices() {
@@ -2511,10 +2231,6 @@ public class MainActivity extends Activity {
         }
         try {
             stopCallAudio();
-        } catch (Throwable ignored) {
-        }
-        try {
-            stopService(new Intent(this, MusicService.class));
         } catch (Throwable ignored) {
         }
         try {

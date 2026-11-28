@@ -4140,214 +4140,12 @@ function notifyNativeCallState(e) {
     "function" == typeof t.setCallActive && t.setCallActive(!!e);
   } catch (e) {}
 }
-function nativeMusicMode() {
-  try {
-    const t = window.DuoCallNative;
-    return !!(
-      t &&
-      "function" == typeof t.startDirectAudio &&
-      "function" == typeof t.isNativeAudioPlaying
-    );
-  } catch (e) {}
-  return !1;
-}
-function nativeQueueJson() {
-  const arr = (music.queue || []).map((e) => ({
-    videoId: String((e && e.videoId) || ""),
-    title: String((e && e.title) || "DuoCall music"),
-    artist: String((e && e.channel) || "DuoCall Listen Together"),
-    thumb: String((e && e.thumb) || ""),
-  }));
-  return JSON.stringify({
-    index: Math.max(0, Number(music.index) || 0),
-    items: arr,
-  });
-}
-function syncNativeMusicQueue() {
-  try {
-    const t = window.DuoCallNative;
-    if (nativeMusicMode() && t && "function" == typeof t.setNativeQueue)
-      t.setNativeQueue(nativeQueueJson());
-  } catch (e) {}
-}
-function createNativeMusicPlayer() {
-  const nt = window.DuoCallNative;
-  const st = {
-    videoId: "",
-    start: 0,
-    loaded: !1,
-    playing: !1,
-    lastTs: Date.now(),
-    volume: Number(music.volume) || 100,
-    muted: !!music.muted,
-  };
-  const start = () => {
-    if (!st.videoId) return;
-    try {
-      if ("function" == typeof nt.startDirectAudio) nt.startDirectAudio(st.videoId);
-    } catch (e) {}
-    st.loaded = !0;
-    st.playing = !0;
-    st.lastTs = Date.now();
-  };
-  return {
-    __dcNative: !0,
-    __dcSetVideo(vid, sec, playing) {
-      st.videoId = String(vid || "");
-      st.start = Math.max(0, Number(sec) || 0);
-      st.loaded = !!playing;
-      st.playing = !!playing;
-      st.lastTs = Date.now();
-    },
-    loadVideoById(e) {
-      st.videoId = String((e && e.videoId) || "");
-      st.start = Math.max(0, Number(e && e.startSeconds) || 0);
-      st.loaded = !1;
-      start();
-      setTimeout(() => {
-        try { updateMusicPlayUI(); } catch (e) {}
-      }, 60);
-    },
-    cueVideoById(e) {
-      st.videoId = String((e && e.videoId) || "");
-      st.start = Math.max(0, Number(e && e.startSeconds) || 0);
-      st.loaded = !1;
-      st.playing = !1;
-    },
-    playVideo() {
-      if (!st.loaded) start();
-      else {
-        try {
-          if ("function" == typeof nt.resumeDirectAudio) nt.resumeDirectAudio();
-          else if ("function" == typeof nt.startDirectAudio)
-            nt.startDirectAudio(st.videoId);
-        } catch (e) {}
-        st.playing = !0;
-        st.lastTs = Date.now();
-      }
-    },
-    pauseVideo() {
-      try {
-        if ("function" == typeof nt.pauseDirectAudio) nt.pauseDirectAudio();
-      } catch (e) {}
-      st.playing = !1;
-    },
-    stopVideo() {
-      try {
-        if ("function" == typeof nt.stopDirectAudio) nt.stopDirectAudio();
-      } catch (e) {}
-      st.loaded = !1;
-      st.playing = !1;
-    },
-    seekTo(e) {
-      st.start = Math.max(0, Number(e) || 0);
-      try {
-        if ("function" == typeof nt.seekDirectAudio) nt.seekDirectAudio(st.start);
-      } catch (e) {}
-    },
-    getCurrentTime() {
-      const snap = nativeMusicSnapshot();
-      const t = Number(snap.time);
-      if (Number.isFinite(t)) return Math.max(0, t);
-      return st.playing
-        ? st.start + Math.max(0, (Date.now() - st.lastTs) / 1000)
-        : st.start;
-    },
-    getDuration() {
-      return Number(music.itemDuration) || 0;
-    },
-    getPlayerState() {
-      const snap = nativeMusicSnapshot();
-      if ("boolean" == typeof snap.playing) return snap.playing ? 1 : 2;
-      return st.playing ? 1 : 2;
-    },
-    getVideoData() {
-      const e = currentMusicItem();
-      return {
-        video_id: st.videoId,
-        title: e ? e.title : "",
-        author: e ? e.channel : "",
-      };
-    },
-    setVolume(e) {
-      st.volume = Math.max(0, Math.min(100, Number(e) || 0));
-    },
-    mute() {
-      st.muted = !0;
-    },
-    unMute() {
-      st.muted = !1;
-    },
-    isMuted() {
-      return st.muted;
-    },
-    getIframe() {
-      return null;
-    },
-    destroy() {},
-  };
-}
-window.DuoCallNativeMusicIndex = function (e) {
-  try {
-    const n = Math.max(0, Math.min((music.queue || []).length - 1, Number(e) || 0));
-    if (n < 0 || n === music.index) return !0;
-    music.index = n;
-    const i = currentMusicItem();
-    if (i) {
-      music.currentLoadedId = musicItemKey(i);
-      music.playing = !0;
-      music.bgIntent = !0;
-      music.baseTime = 0;
-      music.baseTs = Date.now();
-      if (music.player && music.player.__dcNative)
-        music.player.__dcSetVideo(i.videoId, 0, !0);
-      syncNativeMusicQueue();
-    }
-    renderMusicQueue();
-    updateMusicNowPlaying();
-    updateMusicPlayUI();
-    notifyNativeMusicMeta();
-    saveMusicState();
-  } catch (e) {}
-  return !0;
-};
-window.DuoCallNativeMusicStateFromNative = function (e) {
-  try {
-    const s = JSON.parse(String(e || "{}"));
-    const idx = Number(s.index);
-    if (Number.isFinite(idx) && music.queue.length && idx !== music.index)
-      window.DuoCallNativeMusicIndex(idx);
-    if ("boolean" == typeof s.playing) {
-      music.playing = !!s.playing;
-      music.bgIntent = !!s.playing;
-    }
-    const t = Number(s.time);
-    if (Number.isFinite(t)) {
-      music.baseTime = Math.max(0, t);
-      music.baseTs = Date.now();
-      if (music.player && "function" == typeof music.player.seekTo)
-        music.player.seekTo(music.baseTime);
-    }
-    updateMusicPlayUI();
-    updateMusicSyncStatus();
-  } catch (e) {}
-  return !0;
-};
 function notifyNativeMusicState(e) {
   try {
     const t = window.DuoCallNative;
     t && "function" == typeof t.setMusicActive && t.setMusicActive(!!e);
     t && "function" == typeof t.setRendererPriority && t.setRendererPriority(!!e);
-    if (nativeMusicMode()) {
-      // Native-only mode: no iframe / headless WebView audio at all.
-      if (e) {
-        if ("function" == typeof t.resumeDirectAudio) t.resumeDirectAudio();
-        if ("function" == typeof t.requestBatteryOptimizationExempt)
-          t.requestBatteryOptimizationExempt();
-      }
-      if (!e && "function" == typeof t.pauseDirectAudio) t.pauseDirectAudio();
-    } else if ("function" == typeof t.musicWebViewExecuteJS) {
-      // Legacy web/headless path — never used in the native-only APK.
+    if ("function" == typeof t.musicWebViewExecuteJS) {
       if (e) {
         t.musicWebViewAutoPlay();
       } else {
@@ -4413,11 +4211,6 @@ window.DuoCallMusicAction = function (e) {
       if (radioState.playing) return void stopRadio();
     } else if ("play" === e) {
       if (!music.playing) toggleMusicPlayback();
-      else if (nativeMusicMode()) {
-        const nt = window.DuoCallNative;
-        if (nt && "function" == typeof nt.resumeDirectAudio)
-          nt.resumeDirectAudio();
-      }
     } else if ("next" === e) {
       return void loadMusicIndex(Math.min(music.index + 1, music.queue.length - 1), {
         autoplay: music.playing,
@@ -8167,7 +7960,6 @@ function updateMusicNowPlaying() {
     music.queue.length > 1 ? ` • ${music.index + 1}/${music.queue.length}` : "";
   ((musicNowMeta.innerText = `${musicAddedByLabel(e)} ne add kiya${t}`),
     musicPlayerPlaceholder.classList.add("hidden"));
-  syncNativeMusicQueue();
 }
 function updateMusicProgress(e, t) {
   if (!music.playerReady && !isDirectMusicItem(currentMusicItem())) return;
@@ -8566,16 +8358,6 @@ function musicMediaDuration() {
   return Number(music.itemDuration) || 0;
 }
 async function ensureMusicPlayer() {
-  if (nativeMusicMode() && !music.player) {
-    music.player = createNativeMusicPlayer();
-    music.playerReady = !0;
-    setTimeout(() => {
-      try {
-        onMusicPlayerReady();
-      } catch (e) {}
-    }, 0);
-    return Promise.resolve();
-  }
   if (!music.player && musicPlayerFrame) {
     try {
       await ensureYouTubeApi();
@@ -8628,19 +8410,9 @@ function applyLoadToPlayer(e, t, a) {
     music.currentLoadedId = musicItemKey(e);
   } catch (e) {}
   t && (hideMusicTapPrompt(), verifyMusicStarted());
-  /* Native-only APK: the YouTube iframe is never used for audio. The shim
-   * player calls startDirectAudio()/resumeDirectAudio(); MusicService is the
-   * single audio source, so screen-off cannot pause it. */
   try {
     const nt = window.DuoCallNative;
-    if (nativeMusicMode() && e && e.videoId) {
-      syncNativeMusicQueue();
-      notifyNativeMusicMeta();
-      if (t && "function" == typeof nt.setMusicActive) nt.setMusicActive(!0);
-      return;
-    }
     if (nt && "function" == typeof nt.loadMusicUrlAutoPlay && e && e.videoId) {
-      // Legacy browser / headless path kept only for non-native clients.
       const autop = t ? 1 : 0;
       nt.loadMusicUrlAutoPlay(
         "https://www.youtube.com/embed/" + e.videoId +
@@ -8788,10 +8560,7 @@ function resumeMusicIfNeeded() {
     }
     try {
       const nt = window.DuoCallNative;
-      if (nativeMusicMode()) {
-        // Native-only: just resume ExoPlayer; no iframe/headless WebView.
-        if ("function" == typeof nt.resumeDirectAudio) nt.resumeDirectAudio();
-      } else if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
+      if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
         nt.musicWebViewAutoPlay();
       }
     } catch (err) {}
@@ -8811,9 +8580,6 @@ window.DuoCallResumeMusic = function () {
 window.DuoCallMusicGetState = function () {
   try {
     const nt = window.DuoCallNative;
-    if (nativeMusicMode() && nt && "function" == typeof nt.getNativeMusicState) {
-      return nt.getNativeMusicState();
-    }
     if (nt && "function" == typeof nt.musicWebViewGetVideoState) {
       return nt.musicWebViewGetVideoState();
     }
@@ -9377,11 +9143,6 @@ function applyMusicVolumeToPlayer() {
     try {
       music.player.setVolume(music.muted ? 0 : music.volume);
     } catch (e) {}
-  try {
-    const t = window.DuoCallNative;
-    if (nativeMusicMode() && t && "function" == typeof t.setMusicVolume)
-      t.setMusicVolume(Math.max(0, Math.min(100, Number(music.volume) || 0)), !!music.muted);
-  } catch (e) {}
 }
 function sendMusicVolumeNow() {
   sendMusic({
@@ -10986,14 +10747,6 @@ function resumeAudioContexts() {
       "visible" === document.visibilityState &&
         music.playing &&
         requestMusicWakeLock(),
-      "visible" === document.visibilityState &&
-        nativeMusicMode() &&
-        setTimeout(() => {
-          try {
-            const s = window.DuoCallMusicGetState();
-            if (s && s !== "{}") window.DuoCallNativeMusicStateFromNative(s);
-          } catch (e) {}
-        }, 120),
       resumeMusicIfNeeded());
   }),
   window.addEventListener("duocall-pip", (e) => {
@@ -11249,7 +11002,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=150")
+          .register("./sw.js?v=151")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
@@ -12369,19 +12122,6 @@ async function debugCollect() {
       rev: music.rev,
       peerSeen: music.peerSeenAt ? Math.round((Date.now() - music.peerSeenAt) / 1000) + "s ago" : "—",
     };
-  } catch (e) {}
-  try {
-    const nt = window.DuoCallNative;
-    if (nativeMusicMode() && nt && "function" == typeof nt.getNativeMusicDebug) {
-      const dbg = JSON.parse(nt.getNativeMusicDebug() || "{}");
-      e.music.nativePlaying = dbg.playing ? "yes" : "no";
-      e.music.nativeStatus = dbg.status || "—";
-      e.music.streamUrl = dbg.streamUrl || "—";
-      e.music.nativeLogs = (dbg.logs || []).slice(-8);
-    } else {
-      e.music.nativePlaying = "—";
-      e.music.nativeStatus = "not native";
-    }
   } catch (e) {}
   try {
     const t = navigator;

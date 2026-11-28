@@ -185,27 +185,15 @@ if [ -n "$CHAT" ]; then
   sed -i "s|__TELEGRAM_CHAT_ID__|$CHAT|g" "$OUT/src/com/duocall/app/TelegramConfig.java"
 fi
 
-# ---- Media3 / ExoPlayer dependencies (self-contained, no Gradle) ----
-# AAR classes.jar + support jars are staged under /tmp/opencode by the build
-# environment. They are bundled into the APK so playback works fully offline.
-DEPS_CP="$(cat /tmp/opencode/media3-cp.txt 2>/dev/null || true)"
-DEPS_LIST=()
-if [ -n "$DEPS_CP" ]; then
-  IFS=':' read -r -a _deps <<< "${DEPS_CP%:}"
-  for d in "${_deps[@]}"; do
-    [ -f "$d" ] && DEPS_LIST+=("$d")
-  done
-fi
-
 echo "==> javac"
 find "$OUT/src" -name "*.java" > "$OUT/sources.txt"
 "$JDK/javac" -source 11 -target 11 -encoding UTF-8 -Xlint:-options \
-  -classpath "$AJAR${DEPS_CP:+:$DEPS_CP}" -d "$OUT/classes" @"$OUT/sources.txt"
+  -classpath "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
 
-echo "==> d8 (multidex for Media3)"
+echo "==> d8"
 find "$OUT/classes" -name "*.class" > "$OUT/classfiles.txt"
 "${D8_CMD[@]}" --min-api 24 --lib "$AJAR" --output "$OUT" \
-  @"$OUT/classfiles.txt" "${DEPS_LIST[@]}"
+  @"$OUT/classfiles.txt"
 
 echo "==> pack classes.dex (all dex files)"
 cd "$OUT"
