@@ -1,11 +1,11 @@
-const CACHE_NAME = 'duocall-v199-no-exoplayer';
+const CACHE_NAME = 'duocall-v200-unused-removed';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=149',
+  './app.js?v=150',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',

@@ -39,6 +39,7 @@ import android.webkit.CookieManager;
 import android.widget.Toast;
 
 import java.io.InputStream;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -77,6 +78,9 @@ public class MainActivity extends Activity {
     private static volatile boolean sUiVisible = false;
     private boolean pageLoaded = false;
     private String pendingJs = null;
+    /* Audio focus + wake lock for background music playback. */
+    private boolean audioFocused = false;
+    private android.os.PowerManager.WakeLock musicWakeLock = null;
     private boolean musicActive = false;
     private boolean rendererPriorityWaived = false;
 
@@ -1633,7 +1637,8 @@ public class MainActivity extends Activity {
 
         /* Force-resume playback in the headless music WebView. Called from JS
          * when music resumes after screen-off / PiP / background. Tries multiple
-         * times because YouTube embed may block autoplay on first attempt. */
+         * times because YouTube embed may block autoplay on first attempt.
+         * Requests audio focus and wake lock so audio survives screen-off. */
         @JavascriptInterface
         public void musicWebViewAutoPlay() {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
@@ -1641,28 +1646,113 @@ public class MainActivity extends Activity {
                 public void run() {
                     try {
                         if (musicWebView == null) return;
+                        // Request audio focus so system doesn't pause our audio.
+                        requestAudioFocus();
+                        // Acquire wake lock so CPU stays alive for audio decode.
+                        acquireMusicWakeLock();
                         final WebView fv = musicWebView;
                         final String js =
                                 "(function(){try{" +
                                 "var v=document.querySelector('video');" +
                                 "if(v&&v.paused){v.muted=true;v.play();return '1';}" +
                                 "return '0';}catch(e){return '0';}})()";
-                        fv.evaluateJavascript(js, null);
-                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                try { fv.evaluateJavascript(js, null); } catch (Throwable ignored) {}
-                            }
-                        }, 800);
-                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                try { fv.evaluateJavascript(js, null); } catch (Throwable ignored) {}
-                            }
-                        }, 2000);
+                        // Retry up to 5 times with increasing delays.
+                        int[] delays = {0, 1000, 2000, 4000, 8000};
+                        for (int d : delays) {
+                            final int delay = d;
+                            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try { fv.evaluateJavascript(js, null); } catch (Throwable ignored) {}
+                                }
+                            }, delay);
+                        }
                     } catch (Throwable ignored) {}
                 }
             });
+        }
+
+        /* Check if the headless WebView video is actually playing. Returns JSON:
+         * {"paused":true,"currentTime":0,"duration":0,"error":"..."} */
+        @JavascriptInterface
+        public String musicWebViewCheckPlaying() {
+            try {
+                if (musicWebView == null) return "{\"paused\":true,\"currentTime\":0,\"duration\":0,\"error\":\"noWebView\"}";
+                final String[] result = {""};
+                final java.util.concurrent.CountDownLatch latch =
+                        new java.util.concurrent.CountDownLatch(1);
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            musicWebView.evaluateJavascript(
+                                    "(function(){try{var v=document.querySelector('video');" +
+                                    "if(!v)return JSON.stringify({paused:true,currentTime:0,duration:0,error:'noVideo'});" +
+                                    "return JSON.stringify({" +
+                                    "paused:v.paused," +
+                                    "currentTime:v.currentTime," +
+                                    "duration:v.duration," +
+                                    "error:'none'" +
+                                    "});}catch(e){return JSON.stringify({paused:true,currentTime:0,duration:0,error:e.message});}})()",
+                                    new ValueCallback<String>() {
+                                        @Override
+                                        public void onReceiveValue(String value) {
+                                            result[0] = value;
+                                            latch.countDown();
+                                        }
+                                    });
+                        } catch (Throwable t) {
+                            result[0] = "{\"paused\":true,\"currentTime\":0,\"duration\":0,\"error\":\"evalFailed\"}";
+                            latch.countDown();
+                        }
+                    }
+                });
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            } catch (Throwable t) {
+                return "{\"paused\":true,\"currentTime\":0,\"duration\":0,\"error\":\"exception\"}";
+            }
+        }
+
+        private void requestAudioFocus() {
+            try {
+                if (audioFocused) return;
+                int result = audioManager.requestAudioFocus(null,
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN);
+                if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    audioFocused = true;
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        private void releaseAudioFocus() {
+            try {
+                if (!audioFocused) return;
+                audioManager.abandonAudioFocus(null);
+                audioFocused = false;
+            } catch (Throwable ignored) {}
+        }
+
+        private void acquireMusicWakeLock() {
+            try {
+                if (musicWakeLock != null && musicWakeLock.isHeld()) return;
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                if (pm != null) {
+                    musicWakeLock = pm.newWakeLock(
+                            android.os.PowerManager.PARTIAL_WAKE_LOCK, "DuoCallMusicWakeLock");
+                    musicWakeLock.acquire(10 * 60 * 1000); // 10 minutes max
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        private void releaseMusicWakeLock() {
+            try {
+                if (musicWakeLock != null) {
+                    musicWakeLock.release();
+                    musicWakeLock = null;
+                }
+            } catch (Throwable ignored) {}
         }
 
         /* Execute arbitrary JavaScript in the headless music WebView. Used to
@@ -1720,6 +1810,11 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
                 return "{}";
             }
+        }
+
+        @JavascriptInterface
+        public void musicWebViewReleaseWakeLock() {
+            releaseMusicWakeLock();
         }
 
         @JavascriptInterface

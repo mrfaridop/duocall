@@ -219,10 +219,7 @@ let ytApiPromise = null,
   musicVolumeSendPending = !1;
 const musicPendingAcks = new Map(),
   seenMusicMsgIds = new Set();
-let musicMediaSessionHandlersSet = !1,
-  musicLastMediaSessionAt = 0,
-  musicLastMediaSessionSec = -1,
-  musicSearchTimer = null,
+let musicSearchTimer = null,
   musicSearchLoading = !1,
   musicSearchNoCache = 0,
   musicLyricsLines = [],
@@ -7098,121 +7095,7 @@ function computedMusicTime() {
     ? music.baseTime + (Date.now() - music.baseTs) / 1e3
     : music.baseTime;
 }
-function setupMusicMediaSessionHandlers() {
-  try {
-    if (musicMediaSessionHandlersSet) return;
-    if (!("mediaSession" in navigator)) return;
-    const e = navigator.mediaSession;
-    if (!e || "function" != typeof e.setActionHandler) return;
-    (e.setActionHandler("play", () => {
-      try {
-        radioState.station ? radioToggle() : toggleMusicPlayback();
-      } catch (e) {}
-    }),
-      e.setActionHandler("pause", () => {
-        try {
-          radioState.station ? radioToggle() : toggleMusicPlayback();
-        } catch (e) {}
-      }),
-      e.setActionHandler("previoustrack", () => {
-        try {
-          musicNext(!0);
-        } catch (e) {}
-      }),
-      e.setActionHandler("nexttrack", () => {
-        try {
-          musicNext(!1);
-        } catch (e) {}
-      }),
-      e.setActionHandler("seekto", (e) => {
-        try {
-          const t = e && "number" == typeof e.seekTime ? e.seekTime : 0;
-          seekMusicTo(Math.max(0, t));
-        } catch (e) {}
-      }),
-      e.setActionHandler("seekbackward", (e) => {
-        try {
-          const t = e && "number" == typeof e.seekTime ? e.seekTime : 10;
-          seekMusicTo(Math.max(0, currentMusicTime() - t));
-        } catch (e) {}
-      }),
-      e.setActionHandler("seekforward", (e) => {
-        try {
-          const t = e && "number" == typeof e.seekTime ? e.seekTime : 10;
-          seekMusicTo(Math.max(0, currentMusicTime() + t));
-        } catch (e) {}
-      }),
-      (musicMediaSessionHandlersSet = !0));
-  } catch (e) {}
-}
-function updateMusicMediaSession(e) {
-  try {
-    if (currentCall) return;
-    if (!("mediaSession" in navigator)) return;
-    setupMusicMediaSessionHandlers();
-    const t = currentMusicItem();
-    if (!t) return;
-    if (music.playing)
-      try {
-        requestMusicWakeLock();
-      } catch (e) {}
-    let a = 0,
-      i = 0;
-    try {
-      a = currentMusicTime();
-    } catch (e) {
-      a = Math.max(0, Number(music.baseTime) || 0);
-    }
-    try {
-      i = musicMediaDuration();
-    } catch (e) {}
-    i > 0 || (i = Number(music.itemDuration) || 0);
-    const n = Date.now(),
-      c = Math.floor(a);
-    if (!e) {
-      if (c === musicLastMediaSessionSec && n - musicLastMediaSessionAt < 2e3)
-        return;
-      if (
-        n - musicLastMediaSessionAt < 700 &&
-        c !== musicLastMediaSessionSec &&
-        n - musicLastMediaSessionAt < 500
-      )
-        return;
-    }
-    if (
-      ((musicLastMediaSessionAt = n),
-      (musicLastMediaSessionSec = c),
-      "undefined" != typeof MediaMetadata)
-    )
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: String(t.title || "DuoCall media"),
-          artist: "DuoCall Listen Together",
-          album: "Private DuoCall",
-          artwork: [
-            {
-              src: String(t.thumb || directMediaThumb()),
-              sizes: "512x512",
-            },
-          ],
-        });
-      } catch (e) {}
-    try {
-      navigator.mediaSession.playbackState = music.playing
-        ? "playing"
-        : "paused";
-    } catch (e) {}
-    try {
-      i > 0 &&
-        navigator.mediaSession.setPositionState &&
-        navigator.mediaSession.setPositionState({
-          duration: i,
-          position: Math.min(Math.max(0, a), i),
-          playbackRate: 1,
-        });
-    } catch (e) {}
-  } catch (e) {}
-}
+
 function scheduleMusicSearch() {
   try {
     (musicSearchTimer && clearTimeout(musicSearchTimer),
@@ -7980,9 +7863,6 @@ function updateMusicProgress(e, t) {
     try {
       updateMusicSkipButton(i);
     } catch (e) {}
-    try {
-      updateMusicMediaSession();
-    } catch (e) {}
   }
 }
 function setMusicActivated() {
@@ -8127,9 +8007,6 @@ function ensureDirectMediaElement() {
     delete e.dataset.pendingStart;
     music.playing && e.paused && playDirectMedia();
     updateMusicProgress(e.currentTime || 0, e.duration || 0);
-    try {
-      updateMusicMediaSession(!0);
-    } catch (e) {}
   });
   e.addEventListener("durationchange", () => {
     const t = Number(e.duration) || 0;
@@ -8148,9 +8025,6 @@ function ensureDirectMediaElement() {
       updateMusicPlayUI(),
       updateMusicSyncStatus(),
       saveMusicState());
-    try {
-      updateMusicMediaSession(!0);
-    } catch (e) {}
   });
   e.addEventListener("pause", () => {
     if (e._dcSuppressPause || e.ended) return;
@@ -8173,9 +8047,6 @@ function ensureDirectMediaElement() {
       updateMusicPlayUI(),
       updateMusicSyncStatus(),
       saveMusicState());
-    try {
-      updateMusicMediaSession(!0);
-    } catch (e) {}
   });
   e.addEventListener("ended", () => {
     handleMusicEnded();
@@ -8482,10 +8353,6 @@ function onMusicPlayerReady() {
   (startMusicProgressLoop(), updateMusicPlayUI());
   ensureMusicBackgroundGuard();
   try {
-    updateMusicMediaSession(!0);
-  } catch (e) {}
-  try {
-    setupMusicMediaSessionHandlers();
   } catch (e) {}
 }
 /* The APK floats the activity in Picture-in-Picture when Home is pressed while
@@ -8562,6 +8429,22 @@ function resumeMusicIfNeeded() {
       const nt = window.DuoCallNative;
       if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
         nt.musicWebViewAutoPlay();
+        // After auto-play retries, check if YouTube is actually playing.
+        // If not, show clear error instead of fake "playing" state.
+        setTimeout(() => {
+          try {
+            if (nt && "function" == typeof nt.musicWebViewCheckPlaying) {
+              const state = JSON.parse(nt.musicWebViewCheckPlaying() || "{}");
+              if (state.paused || state.error && state.error !== "none") {
+                music.playing = !1;
+                music.bgIntent = !1;
+                showToast("YouTube blocked on this network — try direct link");
+                updateMusicPlayUI();
+                updateMusicSyncStatus();
+              }
+            }
+          } catch (err) {}
+        }, 10000);
       }
     } catch (err) {}
     if (music.playerReady && music.player) {
@@ -8650,9 +8533,6 @@ function onMusicStateChange(e) {
     syncNativeMusicState();
   } else 0 === t && ((music.bgIntent = !1), handleMusicEnded());
   (updateMusicPlayUI(), updateMusicSyncStatus(), saveMusicState());
-  try {
-    updateMusicMediaSession(!0);
-  } catch (e) {}
 }
 function onMusicPlayerError(e) {
   if (isDirectMusicItem(currentMusicItem())) return;
@@ -9105,9 +8985,6 @@ function toggleMusicPlayback() {
     updateMusicPlayUI(),
     updateMusicSyncStatus(),
     saveMusicState());
-  try {
-    updateMusicMediaSession(!0);
-  } catch (e) {}
 }
 function seekMusicTo(e) {
   const t = currentMusicItem();
@@ -9127,9 +9004,6 @@ function seekMusicTo(e) {
       updatedAt: music.updatedAt,
     }),
     updateMusicProgress(a, musicMediaDuration()));
-  try {
-    updateMusicMediaSession(!0);
-  } catch (e) {}
 }
 function applyMusicVolumeToPlayer() {
   if (music.directEl)
@@ -9993,9 +9867,6 @@ function loadMusicIndex(e, t) {
         ? (requestMusicWakeLock(), notifyNativeMusicState(!0))
         : (releaseMusicWakeLock(), syncNativeMusicState()),
       updateMusicSyncStatus());
-    try {
-      updateMusicMediaSession(!0);
-    } catch (e) {}
     if (!isDirectMusicItem(i)) {
       try {
         resetMusicLyricsForVideo(i.videoId);
@@ -10266,6 +10137,11 @@ function releaseMusicWakeLock() {
     } catch (e) {}
     musicWakeLock = null;
   }
+  try {
+    const nt = window.DuoCallNative;
+    if (nt && "function" == typeof nt.musicWebViewReleaseWakeLock)
+      nt.musicWebViewReleaseWakeLock();
+  } catch (e) {}
 }
 function startMusicProgressLoop() {
   musicProgressTimer ||
@@ -10653,7 +10529,6 @@ try {
       } catch (e) {}
     }));
 try {
-  setupMusicMediaSessionHandlers();
 } catch (e) {}
 function resumeAudioContexts() {
   const e = [
@@ -11002,7 +10877,7 @@ function resumeAudioContexts() {
             handleServiceWorkerMessage,
           ),
         navigator.serviceWorker
-          .register("./sw.js?v=151")
+          .register("./sw.js?v=152")
           .then(() => syncPushSubscription())
           .catch((e) => {
             console.warn("Service worker registration failed:", e);
