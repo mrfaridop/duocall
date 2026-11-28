@@ -596,6 +596,35 @@ public class MainActivity extends Activity {
             }
         }
         handleNativeAction(getIntent());
+        // Handle media control actions from notification on lock screen.
+        String action = getIntent().getStringExtra("native_action");
+        if (action != null) {
+            try {
+                if ("music_play".equals(action)) {
+                    if (musicWebView != null) {
+                        musicWebView.evaluateJavascript(
+                                "(function(){try{var v=document.querySelector('video');if(v&&v.paused){v.muted=true;v.play();return '1';}}catch(e){return '0';}})()",
+                                null);
+                    }
+                } else if ("music_pause".equals(action)) {
+                    if (musicWebView != null) {
+                        musicWebView.evaluateJavascript(
+                                "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}}catch(e){return '0';}})()",
+                                null);
+                    }
+                } else if ("music_next".equals(action)) {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.DuoCallMusicAction&&window.DuoCallMusicAction('next')", null);
+                    }
+                } else if ("music_prev".equals(action)) {
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "window.DuoCallMusicAction&&window.DuoCallMusicAction('prev')", null);
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
     }
 
     @Override
