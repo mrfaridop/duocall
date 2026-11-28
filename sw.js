@@ -1,11 +1,11 @@
-const CACHE_NAME = 'duocall-v207-simple-bg';
+const CACHE_NAME = 'duocall-v208-chrome-webview';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=157',
+  './app.js?v=158',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',

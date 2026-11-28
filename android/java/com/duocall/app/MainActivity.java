@@ -315,10 +315,12 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString() + " DuoCallAPK/1.0");
 
-        /* ---- Headless music WebView (Rave-style HeadlessYTWebView) ----
+        /* ---- Headless music WebView (Chrome-like) ----
          * Runs on the application context so YouTube audio keeps playing when
          * the activity is paused, screen is off, or the app is in PiP. Never
-         * attached to a window — audio only. */
+         * attached to a window — audio only.
+         * We use a real Chrome on Android user agent so YouTube does not
+         * detect this as a WebView and block streaming URLs. */
         musicWebView = new WebView(getApplicationContext());
         WebSettings ms = musicWebView.getSettings();
         ms.setJavaScriptEnabled(true);
@@ -330,11 +332,19 @@ public class MainActivity extends Activity {
         ms.setAllowFileAccess(false);
         ms.setAllowContentAccess(true);
         ms.setCacheMode(WebSettings.LOAD_DEFAULT);
-        // Desktop user agent so YouTube serves the desktop player (better
-        // background behaviour than the mobile player).
-        ms.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 "
-                + "Safari/537.36 DuoCallAPK/1.0");
+        // Enable mixed content so HTTP resources can load on HTTPS pages.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+            ms.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
+        // Third-party cookies so YouTube can authenticate embedded player.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptThirdPartyCookies(musicWebView, true);
+        }
+        // Real Chrome on Android user agent — YouTube does not block this
+        // like it blocks WebView/user-agent strings containing "wv".
+        ms.setUserAgentString("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             try {
                 musicWebView.setRendererPriorityPolicy(
@@ -345,10 +355,11 @@ public class MainActivity extends Activity {
         musicWebView.setFocusable(false);
         musicWebView.setFocusableInTouchMode(false);
         // Sync cookies for YouTube domain so embedded player can authenticate
-        // and persist session (Rave-style YoutubeCookieUtils equivalent).
+        // and persist session.
         try {
             CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(musicWebView, true);
             cm.setCookie("https://www.youtube.com", "CONSENT=YES+cb.20210720-07-p0.en+FX+410");
             cm.setCookie("https://www.youtube.com", "VISITOR_INFO1_LIVE=DuoCallAPK");
             cm.setCookie("https://youtube.com", "CONSENT=YES+cb.20210720-07-p0.en+FX+410");
