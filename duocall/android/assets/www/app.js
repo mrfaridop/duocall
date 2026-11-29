@@ -4140,21 +4140,12 @@ function notifyNativeCallState(e) {
 function notifyNativeMusicState(e) {
   try {
     const t = window.DuoCallNative;
-    if (t && musicNativeArmed && "function" == typeof t.pauseNativeAudio &&
-        "function" == typeof t.resumeNativeAudio) {
-      if (e && music.playing) t.resumeNativeAudio();
-      else t.pauseNativeAudio();
-    }
+    // Teleparty-style: no native audio player. Only keep the process/WebView
+    // alive (foreground service) and waive the renderer priority while music
+    // is playing; the unmuted YouTube iframe produces the sound.
     t && "function" == typeof t.setMusicActive && t.setMusicActive(!!e);
     t && "function" == typeof t.setRendererPriority && t.setRendererPriority(!!e);
-    if ("function" == typeof t.musicWebViewExecuteJS) {
-      if (e) {
-        t.musicWebViewAutoPlay();
-      } else {
-        t.musicWebViewExecuteJS(
-          "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}}catch(e){return '0';}})()");
-      }
-    }
+    t && "function" == typeof t.keepMusicAwake && t.keepMusicAwake(!!e);
   } catch (e) {}
   try {
     updateMusicAmbientUI();
@@ -7911,20 +7902,8 @@ function tryUnmuteMusicPlayer() {
     return;
   }
   if (!music.playerReady || !music.player) return;
-  // Rave-style: when ExoPlayer is already outputting audio, keep the YouTube
-  // iframe muted. Two simultaneous streams fight over audio focus, and the
-  // iframe pauses on screen-off — which used to cut the native audio too.
-  try {
-    const nt = window.DuoCallNative;
-    if (nt && "function" == typeof nt.isNativeAudioPlaying && nt.isNativeAudioPlaying()) {
-      "function" == typeof music.player.mute && music.player.mute();
-      music.mutedBlocked = !1;
-      hideMusicUnmuteBubble();
-      const dbg = document.getElementById("dc-native-status");
-      if (dbg) dbg.remove();
-      return;
-    }
-  } catch (e) {}
+  // Teleparty-style: YouTube WebView is the ONLY audio engine. Never mute it
+  // for a native player — a muted iframe + dead MediaPlayer means silence.
   let e = !1;
   try {
     ("function" == typeof music.player.unMute && music.player.unMute(),
@@ -8283,81 +8262,19 @@ function applyLoadToPlayer(e, t, a) {
   const i = { videoId: e.videoId, startSeconds: Math.max(0, Number(a) || 0) };
   try {
     if (t) {
-      try {
-        "function" == typeof music.player.mute && music.player.mute();
-      } catch (e) {}
-      (music.player.loadVideoById(i),
-        setTimeout(() => {
-          try {
-            tryUnmuteMusicPlayer();
-          } catch (e) {}
-        }, 600));
+      // Teleparty-style: the unmuted YouTube WebView IS the audio engine.
+      // No native MediaPlayer, no muted headless iframe — PiP + foreground
+      // service + renderer priority keep this WebView alive on screen-off.
+      music.player.loadVideoById(i);
+      setTimeout(() => {
+        try {
+          tryUnmuteMusicPlayer();
+        } catch (e) {}
+      }, 400);
     } else music.player.cueVideoById(i);
     music.currentLoadedId = musicItemKey(e);
   } catch (e) {}
   t && (hideMusicTapPrompt(), verifyMusicStarted());
-  try {
-    const nt = window.DuoCallNative;
-    if (nt && "function" == typeof nt.loadMusicUrlAutoPlay && e && e.videoId) {
-      const autop = t ? 1 : 0;
-      nt.loadMusicUrlAutoPlay(
-        "https://www.youtube.com/embed/" + e.videoId +
-        "?autoplay=" + autop +
-        "&mute=1" +
-        "&playsinline=1" +
-        "&modestbranding=1" +
-        "&disablekb=1" +
-        "&fs=0" +
-        "&rel=0" +
-        "&iv_load_policy=3" +
-        "&enablejsapi=1" +
-        "&origin=" + encodeURIComponent(location.origin));
-      if ("function" == typeof nt.setMusicUserAgentDesktop) {
-        nt.setMusicUserAgentDesktop(true);
-      }
-      if (t && "function" == typeof nt.playNativeAudio) {
-        const it = currentMusicItem();
-        musicNativeArmed = !0;
-        try {
-          nt.playNativeAudio(e.videoId, (it && it.title) || "DuoCall music",
-            (it && it.channel) || "DuoCall", Math.round(Math.max(0, Number(a) || 0) * 1000));
-        } catch (err2) {}
-        // Teleparty-style fallback: their YouTube player is a WebView that is
-        // NEVER muted and is never paused on screen-off; PiP + foreground
-        // service keep it alive. Do the same when native audio fails — a muted
-        // iframe plus a dead MediaPlayer is exactly what caused "video chal rha
-        // hai, aavaz nahi aa rhi".
-        const ensureAudioFallback = function () {
-          try {
-            const n2 = dcNativeMusic();
-            if (!n2 || !musicNativeArmed) return;
-            if (n2.isNativeAudioPlaying && n2.isNativeAudioPlaying()) return;
-            // Native resolver/MediaPlayer failed — hand audio back to the
-            // YouTube iframe (the user tap already unlocked WebView audio).
-            try {
-              music.player && "function" == typeof music.player.unMute &&
-                music.player.unMute();
-            } catch (e) {}
-            tryUnmuteMusicPlayer();
-            let d = document.getElementById("dc-native-status");
-            if (!d) {
-              d = document.createElement("div");
-              d.id = "dc-native-status";
-              d.style.cssText =
-                "position:fixed;left:8px;bottom:8px;z-index:99999;background:rgba(0,0,0,.85);color:#0f0;font:12px monospace;padding:6px 8px;border-radius:6px;max-width:90vw";
-              document.body.appendChild(d);
-            }
-            d.textContent = "Native audio: " +
-              (n2.getNativeAudioState ? n2.getNativeAudioState() : "not playing") +
-              " → iframe audio";
-            setTimeout(function () { try { d.remove(); } catch (e) {} }, 6000);
-          } catch (err3) {}
-        };
-        setTimeout(ensureAudioFallback, 6000);
-        setTimeout(ensureAudioFallback, 12000);
-      }
-    }
-  } catch (err) {}
 }
 function loadVideoForItem(e, t) {
   if (!e) return;
@@ -8481,12 +8398,6 @@ function resumeMusicIfNeeded() {
       music.directEl && music.directEl.paused && playDirectMedia();
       return;
     }
-    try {
-      const nt = window.DuoCallNative;
-      if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
-        nt.musicWebViewAutoPlay();
-      }
-    } catch (err) {}
     if (music.playerReady && music.player) {
       const t = music.player.getPlayerState();
       (bgResume || [2, 5].includes(t)) &&

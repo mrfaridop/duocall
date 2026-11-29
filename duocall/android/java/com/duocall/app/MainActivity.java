@@ -1556,6 +1556,27 @@ public class MainActivity extends Activity {
             });
         }
 
+        /* Teleparty-style: the YouTube WebView produces the audio itself.
+         * Keep audio focus + a partial wake lock while it plays so the sound
+         * survives screen-off; no native MediaPlayer is started. */
+        @JavascriptInterface
+        public void keepMusicAwake(final boolean active) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (active) {
+                            requestAudioFocus();
+                            acquireMusicWakeLock();
+                        } else {
+                            releaseAudioFocus();
+                            releaseMusicWakeLock();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
         @JavascriptInterface
         public void setMusicMeta(final String title, final String artist, final String artworkUrl) {
             // No-op: ExoPlayer removed, metadata handled by WebView/iframe only.
