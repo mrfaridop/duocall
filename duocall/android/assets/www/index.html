@@ -1,0 +1,1984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Private DuoCall - WhatsApp Style P2P</title>
+  <meta name="description" content="Private DuoCall — WhatsApp-style direct P2P voice and video calls.">
+  <meta name="theme-color" content="#00a884">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DuoCall">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <!-- Tailwind CSS — precompiled static (no runtime JIT; faster APK load) -->
+  <link rel="stylesheet" href="tailwind.css">
+  <!-- FontAwesome for standard WhatsApp-like icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- PeerJS CDN for zero-backend Peer-to-Peer WebRTC connectivity -->
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js" defer></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+    
+    /* ===== Mobile app-like fixed viewport ===== */
+    html {
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #f0f2f5;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #f0f2f5;
+      color: #111b21;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+
+      /* Fill the viewport without pinning the body.
+         `position: fixed` on <body> makes Android WebView fall back to
+         main-thread scrolling for every inner panel, which is exactly what
+         made the APK feel choppy while Chrome stayed smooth. */
+      position: relative;
+      height: 100vh;
+      height: 100dvh;
+      margin: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+
+    /* Inner panels keep their own scrolling, never chain to the page. */
+    .overflow-y-auto {
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+
+    /* ===== Smooth scrolling fix for WebView (Android) ===== */
+    html,
+    body {
+      -webkit-overflow-scrolling: touch;
+      overflow-anchor: auto;
+    }
+
+    /* Scrollers scroll on their own compositor layer.
+       Note: `transform`/`will-change`/`contain` on a scroller can make Blink
+       drop back to main-thread scrolling in WebView, so nothing is forced on
+       them here — only the containment of overscroll. */
+    .overflow-y-auto,
+    .max-h-\\[90vh\\],
+    .max-h-\\[85vh\\] {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+
+    /* ===== Android WebView (APK) only ===== */
+    /* backdrop-filter re-blurs the whole overlay for every scroll frame.
+       Chrome hides that behind the compositor, WebView does not, so the APK
+       drops the blur and uses a flat scrim instead. */
+    html.duocall-apk [class*="backdrop-blur"],
+    html.duocall-apk #incomingCallModal,
+    html.duocall-apk #setupModal,
+    html.duocall-apk #historyModal,
+    html.duocall-apk #effectsPanel,
+    html.duocall-apk #activeControls {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    html.duocall-apk #incomingCallModal {
+      background-color: #0b141a !important;
+    }
+    html.duocall-apk #activeControls {
+      background-color: rgba(32, 44, 51, 0.98) !important;
+    }
+
+    /* Media keeps its own layer, otherwise a cross-origin iframe (YouTube) or
+       a live <video> inside a scroller forces that scroller onto the main
+       thread — which is what made the music tab drag while scrolling. */
+    html.duocall-apk #musicPlayerFrame iframe,
+    html.duocall-apk #musicPlayerFrame > *,
+    html.duocall-apk #musicDirectVideo,
+    html.duocall-apk #musicPipVideo,
+    html.duocall-apk #chatPipVideo {
+      transform: translateZ(0);
+      will-change: transform;
+    }
+
+    /* Big blurred shadows get re-rastered while scrolling on WebView. */
+    html.duocall-apk [class*="shadow-2xl"] {
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    /* While a full-screen overlay is open the call screen behind it is not
+       worth animating; pausing it returns frames to the scroll. */
+    html.dc-fx-paused .voice-pulse::after,
+    html.dc-fx-paused .animate-pulse,
+    html.dc-fx-paused .animate-bounce {
+      animation: none !important;
+    }
+
+    /* Opaque overlays inside the APK: nothing behind them has to be
+       composited, so the scroll inside gets the whole frame budget. */
+    html.duocall-apk #setupModal,
+    html.duocall-apk #historyModal,
+    html.duocall-apk #effectsPanel,
+    html.duocall-apk #debugModal,
+    html.duocall-apk #cameraTestModal {
+      background-color: #0b141a !important;
+    }
+    /* The slide-in transition is pointless once the tab is open. */
+    html.duocall-apk #musicRoom {
+      transition: none !important;
+    }
+
+    /* ===== Lite mode ===== */
+    /* Manual switch in Settings. Removes every effect that costs paint time
+       on a weak GPU: shadows, gradients, animations, transitions. */
+    html.dc-lite *,
+    html.dc-lite *::before,
+    html.dc-lite *::after {
+      animation: none !important;
+      transition: none !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    html.dc-lite #pulseEffect::after { display: none !important; }
+    html.dc-lite [class*="bg-gradient"] { background-image: none !important; }
+
+    /* Full-screen overlays respect the notch / home indicator. */
+    #chatModal,
+    #musicRoom {
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    /* iOS zooms the page when a focused input is below 16px. */
+    @media (max-width: 820px) {
+      input:not([type="range"]),
+      textarea,
+      select {
+        font-size: 16px !important;
+      }
+    }
+
+    /* WhatsApp Green accent & glow */
+    .wa-green { background-color: #00a884; }
+    .wa-green-text { color: #00a884; }
+    .wa-dark { background-color: #111b21; }
+    .wa-darker { background-color: #0b141a; }
+    .wa-card { background-color: #202c33; }
+    .wa-border { border-color: #2a3942; }
+
+    /* Animated voice pulse ripples.
+       Before, `box-shadow` was animated on the 144px avatar circle: that
+       repaints the whole element 60 times a second and is a known frame
+       killer on Android WebView. The ring below looks the same but animates
+       only transform/opacity, so it stays on the compositor thread. */
+    #pulseEffect { position: relative; }
+    #pulseEffect::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 3px solid rgba(0, 168, 132, 0.55);
+      box-shadow: 0 0 18px rgba(0, 168, 132, 0.45);
+      opacity: 0;
+      transform: scale(0.85);
+      pointer-events: none;
+    }
+    @keyframes voiceRipple {
+      0% { transform: scale(0.85); opacity: 0.85; }
+      70% { transform: scale(1.25); opacity: 0.2; }
+      100% { transform: scale(0.85); opacity: 0; }
+    }
+    .voice-pulse::after {
+      animation: voiceRipple 2s infinite ease-in-out;
+    }
+
+    /* Audio visualizer bar animations */
+    .bar {
+      transition: height 0.08s ease-in-out;
+    }
+
+    /* Floating PIP local camera video — draggable, tap to swap fullscreen */
+    .local-pip {
+      position: absolute;
+      top: 1.25rem;
+      right: 1.25rem;
+      width: 105px;
+      height: 145px;
+      border-radius: 1rem;
+      overflow: hidden;
+      box-shadow: 0 10px 25px -5px rgba(0,0,0,0.7);
+      border: 2px solid #00a884;
+      z-index: 30;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .local-pip:active { cursor: grabbing; }
+    .local-pip .pip-hint {
+      position: absolute; left: 0; right: 0; bottom: 4px;
+      text-align: center; font-size: 9px; color: #fff;
+      background: rgba(0,0,0,0.45); border-radius: 999px;
+      margin: 0 6px; padding: 2px 0; pointer-events: none;
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .local-pip:hover .pip-hint, .local-pip:active .pip-hint { opacity: 1; }
+
+    /* Hide scrollbar */
+    ::-webkit-scrollbar { display: none; }
+
+    /* WhatsApp-style typing indicator dots */
+    @keyframes dcTypingBlink {
+      0%, 80%, 100% { opacity: 0.25; }
+      40% { opacity: 1; }
+    }
+    .dc-typing-dot {
+      animation: dcTypingBlink 1.2s infinite;
+      display: inline-block;
+    }
+    .dc-typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .dc-typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+    /* ===== Listen Together ===== */
+    #musicRoom {
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    #musicRoom.music-room-minimized {
+      transform: translateX(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* ===== Ambient artwork =====
+       A pre-blurred <img>, never backdrop-filter: WebView disables backdrop
+       blur and re-rasterises it on every scroll frame. The image is static,
+       composited once, and sits behind the player so the screen keeps the
+       same look as a background music player without touching the stream. */
+    #dcMusicAmbient {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      background: #0b141a;
+    }
+    #dcMusicAmbient.dc-ambient-on { opacity: 1; }
+    #dcMusicAmbient img {
+      position: absolute;
+      inset: -12%;
+      width: 124%;
+      height: 124%;
+      object-fit: cover;
+      filter: blur(40px) saturate(1.3);
+      opacity: 0.95;
+      transform: translateZ(0);
+      will-change: transform;
+    }
+    #dcMusicAmbient::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      /* Rave jaisa: bahut halka gradient — background clear dikhe */
+      background: linear-gradient(180deg, rgba(11,20,26,0.12), rgba(11,20,26,0.28));
+    }
+    #musicRoom > header,
+    #musicRoom > #musicPip,
+    #musicRoom > .shrink-0,
+    #musicRoom > #musicScroller { position: relative; z-index: 1; }
+    #musicDirectArt .dc-art-blur {
+      position: absolute;
+      inset: -10%;
+      width: 120%;
+      height: 120%;
+      object-fit: cover;
+      filter: blur(34px) saturate(1.45);
+      opacity: 0.68;
+      transform: translateZ(0);
+    }
+    #musicDirectArt > *:not(.dc-art-blur) { position: relative; z-index: 1; }
+
+    /* Collapsed now-playing pill: blurred artwork stays visible after backing
+       out of the music room, like a real music app's mini player. */
+    #dcMusicPill {
+      position: fixed;
+      right: 12px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 82px);
+      z-index: 58;
+      width: min(56vw, 250px);
+      height: 58px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(0,168,132,0.75);
+      box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+      background: #0b141a;
+      color: #fff;
+    }
+    #dcMusicPill.dc-pill-hidden { display: none !important; }
+    #dcMusicPill img.dc-pill-art {
+      position: absolute;
+      inset: -14%;
+      width: 128%;
+      height: 128%;
+      object-fit: cover;
+      filter: blur(22px) saturate(1.45);
+      opacity: 0.85;
+      transform: translateZ(0);
+    }
+    #dcMusicPill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(7,12,16,0.45);
+    }
+    #dcMusicPill .dc-pill-body {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 9px;
+      cursor: pointer;
+    }
+    #dcMusicPill .dc-pill-title {
+      flex: 1;
+      min-width: 0;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #dcMusicPill .dc-pill-toggle {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(0,0,0,0.35);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    html.dc-pip #dcMusicAmbient,
+    html.dc-pip #dcMusicPill { display: none !important; }
+    /* APK defaults to Lite mode. The artwork is a single pre-rasterised static
+       image (not backdrop-filter), so keep it — just use a cheaper blur radius.
+       Hiding it here is why the blur showed on the website but not in the APK. */
+    html.dc-lite #dcMusicAmbient img {
+      filter: blur(28px) saturate(1.3) !important;
+      opacity: 0.6 !important;
+    }
+    html.dc-lite #dcMusicPill img.dc-pill-art {
+      filter: blur(16px) saturate(1.3) !important;
+      opacity: 0.72 !important;
+    }
+    html.dc-lite #musicDirectArt .dc-art-blur {
+      filter: blur(22px) saturate(1.3) !important;
+      opacity: 0.55 !important;
+    }
+    #musicPlayerFrame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+    @keyframes dcEq {
+      0%, 100% { transform: scaleY(0.3); }
+      50% { transform: scaleY(1); }
+    }
+    .dc-eq {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 1px;
+      height: 8px;
+    }
+    .dc-eq span {
+      width: 2px;
+      height: 100%;
+      background: #34d399;
+      border-radius: 1px;
+      transform-origin: bottom;
+      animation: dcEq 0.9s infinite ease-in-out;
+    }
+    .dc-eq span:nth-child(2) { animation-delay: 0.15s; }
+    .dc-eq span:nth-child(3) { animation-delay: 0.3s; }
+    .dc-eq span:nth-child(4) { animation-delay: 0.45s; }
+    #musicSeek,
+    #musicVolume {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      height: 20px;
+      cursor: pointer;
+    }
+    #musicSeek::-webkit-slider-runnable-track,
+    #musicVolume::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: #2a3942;
+    }
+    #musicSeek::-webkit-slider-thumb,
+    #musicVolume::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      margin-top: -5px;
+      border-radius: 9999px;
+      background: #00a884;
+      box-shadow: 0 0 0 3px rgba(0, 168, 132, 0.18);
+    }
+    #musicSeek::-moz-range-track,
+    #musicVolume::-moz-range-track {
+      height: 4px;
+      border-radius: 9999px;
+      background: #2a3942;
+    }
+    #musicSeek::-moz-range-thumb,
+    #musicVolume::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border: none;
+      border-radius: 9999px;
+      background: #00a884;
+    }
+    #musicLyrics .music-lyrics-line {
+      color: #9ca3af;
+    }
+    #musicLyrics .music-lyrics-line.active {
+      color: #34d399;
+      font-weight: 600;
+    }
+    /* Video call: hide avatar/name/bitrate overlay while video is active */
+    body.video-call-active #securityBadge,
+    body.video-call-active #pulseEffect,
+    body.video-call-active #partnerName,
+    body.video-call-active #bitratePanel {
+      display: none !important;
+    }
+
+    /* ===== TV / large-screen scroll fallback ===== */
+    /* Phones stay app-like; TVs and wide browsers get normal page scrolling. */
+    html.tv-mode {
+      height: auto !important;
+      min-height: 100% !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      overscroll-behavior: auto !important;
+    }
+    html.tv-mode body {
+      position: relative !important;
+      inset: auto !important;
+      height: auto !important;
+      min-height: 100vh !important;
+      min-height: 100dvh !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      justify-content: flex-start !important;
+      padding-bottom: max(1.5rem, env(safe-area-inset-bottom)) !important;
+    }
+    html.tv-mode main {
+      flex: 1 0 auto !important;
+      overflow: visible !important;
+      padding-bottom: 1.5rem;
+    }
+    html.tv-mode #incomingCallModal {
+      position: fixed !important;
+      inset: 0 !important;
+    }
+    html.tv-mode .overflow-y-auto {
+      overscroll-behavior: auto;
+    }
+    html.tv-mode .overflow-y-auto:focus {
+      outline: none;
+    }
+
+    /* ===== Short landscape screens: allow page scrolling ===== */
+    /* Phones in landscape have very little height. The app-like lock clips the
+       centred call screen, so switch to normal document scrolling (same rules
+       as tv-mode) whenever the viewport is short and wide. */
+    html.landscape-mode {
+      height: auto !important;
+      min-height: 100% !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      overscroll-behavior: auto !important;
+    }
+
+    html.landscape-mode body {
+      position: relative !important;
+      inset: auto !important;
+      height: auto !important;
+      min-height: 100vh !important;
+      min-height: 100dvh !important;
+      overflow-x: hidden !important;
+      overflow-y: auto !important;
+      justify-content: flex-start !important;
+      padding-bottom: max(1rem, env(safe-area-inset-bottom)) !important;
+    }
+
+    html.landscape-mode main {
+      flex: 1 0 auto !important;
+      overflow: visible !important;
+      justify-content: flex-start !important;
+      padding-bottom: 1rem;
+    }
+
+    html.landscape-mode main > div {
+      flex: 0 0 auto;
+    }
+
+    /* A running video call stays locked to the viewport, it must not scroll. */
+    html.landscape-mode body.video-call-active {
+      position: fixed !important;
+      inset: 0 !important;
+      height: 100dvh !important;
+      overflow: hidden !important;
+    }
+
+    html.landscape-mode body.video-call-active main {
+      flex: 1 1 auto !important;
+      overflow: hidden !important;
+      justify-content: center !important;
+    }
+
+    /* ===== WhatsApp-style light Home + Chat ===== */
+    :root {
+      --wa-green: #00a884;
+      --wa-teal: #008069;
+      --wa-bg: #f0f2f5;
+      --wa-ink: #111b21;
+      --wa-muted: #667781;
+      --wa-line: #e9edef;
+      --wa-out: #d9fdd3;
+      --wa-in: #ffffff;
+      --wa-tick: #53bdeb;
+    }
+    .wa-home {
+      position: absolute; top: 0; bottom: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 100%; max-width: 28rem; z-index: 12;
+      display: flex; flex-direction: column;
+      background: var(--wa-bg); color: var(--wa-ink);
+    }
+    .wa-home.hidden { display: none !important; }
+    .wa-callview.hidden { display: none !important; }
+    .wa-home header { background: #f0f2f5; border-bottom: 1px solid var(--wa-line); }
+    .wa-search { background: #ffffff; color: var(--wa-muted); border: 1px solid var(--wa-line); }
+    /* Call control labels under icons (WhatsApp style) */
+    .wa-call-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+    .wa-call-btn span { font-size: 10px; color: #e9edef; }
+    .wa-setting-row {
+      width: 100%; display: flex; align-items: center; gap: 16px;
+      padding: 14px 16px; text-align: left; font-size: 14px;
+      border-bottom: 1px solid var(--wa-line); background: #fff;
+    }
+    .wa-setting-row:last-child { border-bottom: 0; }
+    .wa-setting-row:active { background: #f6f7f8; }
+    .wa-search input { background: transparent; outline: none; color: var(--wa-ink); }
+    .wa-search input::placeholder { color: #8696a0; }
+    .wa-chip { border: 1px solid #d8dee3; color: #54656f; background: #ffffff; }
+    .wa-chip.active { background: #d9f3e9; border-color: #b8e4cf; color: var(--wa-teal); font-weight: 700; }
+    .wa-row { background: #ffffff; border-bottom: 1px solid var(--wa-line); }
+    .wa-row:active { background: #f6f7f8; }
+    .wa-avatar { background: linear-gradient(135deg, #00a884 0%, #008069 100%) !important; }
+    .wa-section-label { color: var(--wa-teal); font-weight: 700; letter-spacing: .04em; }
+    .wa-fab { background: var(--wa-green); box-shadow: 0 4px 10px rgba(0,0,0,.18); }
+    .wa-nav {
+      position: absolute; bottom: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 100%; max-width: 28rem; z-index: 26;
+      display: flex; align-items: stretch; justify-content: space-around;
+      background: #ffffff; border-top: 1px solid var(--wa-line);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .wa-nav.hidden { display: none !important; }
+    .wa-nav button { flex: 1; padding: 8px 0 10px; color: #667781; font-size: 11px; font-weight: 600; }
+    .wa-nav button.active { color: var(--wa-teal); }
+    .wa-nav button.active .wa-nav-pill { background: #d9f3e9; }
+    .wa-nav-pill { display: inline-flex; padding: 3px 14px; border-radius: 999px; }
+    .wa-nav-pill i { font-size: 18px; }
+    .wa-badge { background: var(--wa-green); color: #fff; border-radius: 999px; min-width: 18px; height: 18px; font-size: 10px; }
+    .wa-dot { background: var(--wa-green); }
+
+    /* Light WhatsApp chat screen */
+    #chatModal.wa-chat { background: #f0f2f5 !important; color: var(--wa-ink) !important; }
+    #chatModal.wa-chat header { background: #f0f2f5 !important; border-bottom-color: var(--wa-line) !important; }
+    #chatModal.wa-chat .wa-chat-head-title { color: var(--wa-ink); }
+    #chatModal.wa-chat .wa-chat-head-sub { color: var(--wa-muted); }
+    #chatModal.wa-chat .wa-chat-icon { color: #54656f; }
+    .wa-wallpaper {
+      background-color: #efeae2;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44'%3E%3Cg fill='none' stroke='%23d8d2c4' stroke-width='1.4' opacity='.55'%3E%3Ccircle cx='11' cy='11' r='4'/%3E%3Cpath d='M26 7h12v10H26z'/%3E%3Cpath d='M8 30l7 8M15 30l-7 8'/%3E%3Cpath d='M30 30c4-4 9 2 5 6-3 3-8-1-5-6z'/%3E%3C/g%3E%3C/svg%3E");
+    }
+    .wa-bubble-in {
+      background: var(--wa-in); color: var(--wa-ink);
+      border-radius: 8px; box-shadow: 0 1px 0.5px rgba(11,20,26,.13);
+      position: relative;
+    }
+    .wa-bubble-out {
+      background: var(--wa-out); color: var(--wa-ink);
+      border-radius: 8px; box-shadow: 0 1px 0.5px rgba(11,20,26,.13);
+      position: relative;
+    }
+    /* WhatsApp-style bubble tails (CSS triangle, no image assets) */
+    .wa-bubble-in::before,
+    .wa-bubble-out::after {
+      content: ""; position: absolute; top: 0; width: 0; height: 0;
+      border-style: solid;
+    }
+    .wa-bubble-in::before {
+      left: -7px; border-width: 8px 8px 0 0;
+      border-color: var(--wa-in) transparent transparent transparent;
+    }
+    .wa-bubble-out::after {
+      right: -7px; border-width: 8px 0 0 8px;
+      border-color: var(--wa-out) transparent transparent transparent;
+    }
+    .wa-time { color: #667781; font-size: 10px; }
+    .wa-tick { color: var(--wa-tick); }
+    #chatModal.wa-chat .wa-composer { background: #f0f2f5 !important; border-top-color: var(--wa-line) !important; }
+    #chatModal.wa-chat .wa-input {
+      background: #ffffff !important; color: var(--wa-ink) !important;
+      border-color: #e9edef !important;
+    }
+    #chatModal.wa-chat .wa-input::placeholder { color: #8696a0; }
+    #chatModal.wa-chat .wa-round { background: #e9edef !important; color: #54656f !important; }
+
+    /* Calls history tab (WhatsApp "Calls") */
+    .wa-calls {
+      position: absolute; top: 0; bottom: 0; left: 50%;
+      transform: translateX(-50%);
+      width: 100%; max-width: 28rem; z-index: 12;
+      display: flex; flex-direction: column; background: var(--wa-bg);
+      color: var(--wa-ink);
+    }
+    .wa-calls.hidden { display: none !important; }
+    .wa-call-row { background: #fff; border-bottom: 1px solid var(--wa-line); }
+
+    /* WhatsApp-style active call screen */
+    body.wa-in-call #callView main {
+      background: radial-gradient(circle at 50% 28%, #173d33 0%, #0b141a 62%) !important;
+    }
+    body.wa-in-call #bitratePanel,
+    body.wa-in-call #audioSpectrum { display: none !important; }
+    body.wa-in-call #activeControls {
+      background: transparent !important; border: 0 !important;
+      box-shadow: none !important; padding: 6px 4px 10px !important;
+    }
+    body.wa-in-call #activeControls button:not(#btnEndCall) {
+      width: 52px !important; height: 52px !important;
+      background: #202c33 !important; color: #fff !important;
+      font-size: 18px !important;
+    }
+    body.wa-in-call #activeControls #btnEndCall {
+      width: 60px !important; height: 60px !important;
+      background: #ea0038 !important; font-size: 22px !important;
+    }
+    body.wa-in-call #callBackToChatsBtn { display: none !important; }
+    /* Purana dark header redundant — sab features naye tabs/settings me hain */
+    #callTopHeader { display: none !important; }
+    /* Call screen keeps its dark WhatsApp-style background */
+    /* Call UI must sit above chat (45) / music (47) / settings overlays so an
+     * incoming call is always visible, from any screen in the app. */
+    #callView { background: #0b141a !important; position: relative; z-index: 50; }
+    #callScreenBackBtn { background: rgba(0,0,0,.45) !important; color: #fff !important; }
+    body.wa-in-call #callScreenBackBtn { background: rgba(0,0,0,.55) !important; }
+    /* WhatsApp call screen: no dialer / top header while connected */
+    body.wa-in-call #dialControls,
+    body.wa-in-call #callTopHeader { display: none !important; }
+    /* Let the call area breathe: full height, centered avatar */
+    body.wa-in-call #callView main { padding-bottom: 8px !important; }
+
+    /* ===== UNIFIED LIGHT THEME for all overlays ===== */
+    /* Incoming call — WhatsApp light-green screen */
+    #incomingCallModal {
+      background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
+      color: #111b21 !important;
+    }
+    #incomingCallModal h3 { color: #111b21 !important; }
+    #incomingCallModal p,
+    #incomingCallModal span { color: #54656f !important; }
+    /* SINGLE SOURCE OF TRUTH: body.dc-incoming is the only visibility switch.
+     * Inline display styles caused WebView stale-frame + duplicate-text bugs.
+     * JS only toggles the body class + .hidden; CSS does the rest. */
+    body.dc-incoming #incomingCallModal:not(.hidden) {
+      display: flex !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      background: linear-gradient(160deg, #e6f4ee 0%, #d9ede3 100%) !important;
+    }
+    /* incomingCallModal is now a TOP-LEVEL body child (moved out of #callView).
+       Hiding callView on incoming is therefore safe and gives ONE clean screen
+       — no back-arrow / duplicate text / Voice-Video button overlap. */
+    body.dc-incoming #callView { display: none !important; }
+    #incomingCallModal.hidden { display: none !important; }
+    /* Music room — light */
+    #musicRoom { background: #f0f2f5 !important; color: #111b21 !important; }
+    #musicRoom header { background: #f0f2f5 !important; border-bottom-color: #e9edef !important; }
+    #musicRoom header h2, #musicRoom header p { color: #111b21 !important; }
+    /* Setup / history / effects / debug modals — light cards */
+    #setupModal > div, #historyModal > div, #effectsPanel > div, #debugModal > div {
+      background: #ffffff !important; color: #111b21 !important;
+      border-color: #e9edef !important;
+    }
+    #setupModal h3, #historyModal h2, #effectsPanel h2, #debugModal h2 { color: #111b21 !important; }
+
+    /* Music room inner cards — light so nothing looks out of place */
+    #musicNowTitle { color: #111b21 !important; }
+    #musicNowMeta { color: #667781 !important; }
+    #musicRoom .bg-\[\#111b21\] {
+      background: #ffffff !important; border-color: #e9edef !important; color: #111b21 !important;
+    }
+    #musicRoom .bg-\[\#202c33\] {
+      background: #f0f2f5 !important; border-color: #e9edef !important; color: #111b21 !important;
+    }
+    #musicRoom input { color: #111b21 !important; }
+    #musicRoom input::placeholder { color: #8696a0 !important; }
+    /* Dark buttons (chips, Leave, search) keep white text */
+    #musicRoom button { color: #ffffff !important; }
+    /* Header icon buttons (back / resync) need dark color on light header */
+    #closeMusicBtn, #musicResyncBtn { color: #54656f !important; }
+    /* Text/outline buttons need their accent color, not white */
+    #musicLyricsBtn, #musicLyricsBtn i { color: var(--wa-teal) !important; }
+    #musicRoom [id*="Sync"]:not(.bg-zinc-800), #radioSyncBtn { color: var(--wa-teal) !important; }
+    #musicRoom .text-emerald-400, #musicRoom .text-emerald-500 { color: var(--wa-teal) !important; }
+    /* Radio / search chips: light pill, dark text */
+    #musicRoom .radio-chip, #musicRoom .music-chip {
+      background: #e9edef !important; color: #54656f !important;
+      border-color: #d8dee3 !important;
+    }
+    #musicRoom h4 { color: #111b21 !important; }
+    #musicRoom .text-gray-400, #musicRoom .text-gray-500 { color: #54656f !important; }
+    /* Player placeholder stays dark — keep its inner text readable */
+    #musicPlayerPlaceholder .text-gray-400, #musicPlayerPlaceholder .text-gray-500 { color: #9ca3af !important; }
+    #musicLyrics .music-lyrics-line { color: #54656f !important; }
+    #musicLyrics .music-lyrics-line.active { color: var(--wa-teal) !important; }
+    /* Music content: phone par compact, desktop/TV par thoda wider */
+    #musicRoom .shrink-0.max-w-md,
+    #musicScroller > .max-w-md { max-width: 36rem !important; }
+    @media (max-width: 640px) {
+      #musicRoom .shrink-0.max-w-md,
+      #musicScroller > .max-w-md { max-width: 28rem !important; }
+    }
+  </style>
+  <script>
+    (function () {
+      try {
+        var ua = navigator.userAgent || "";
+        // The APK appends "DuoCallAPK/1.0" to the WebView user agent. Use it to
+        // opt into the cheaper rendering path that keeps scrolling smooth.
+        try {
+          if (ua.indexOf("DuoCallAPK") !== -1) {
+            document.documentElement.classList.add("duocall-apk");
+          }
+        } catch (e) {}
+        // Lite mode: off by default in the browser, on by default in the APK
+        // (the WebView is where effects cost scroll frames). The Settings
+        // switch overrides and is remembered.
+        try {
+          var lite = localStorage.getItem("duocall_lite_mode");
+          if (lite === "1" || (lite !== "0" && ua.indexOf("DuoCallAPK") !== -1)) {
+            document.documentElement.classList.add("dc-lite");
+          }
+        } catch (e) {}
+        // Broader TV signals: many smart-TV browsers do not match the classic
+        // UA tokens, and some report a small CSS viewport (so width >= 900
+        // never fires). screen.* is the physical panel size and is a reliable
+        // TV signal even when innerWidth is scaled down by the browser.
+        var tv = /SmartTV|Tizen|WebOS|Web0S|NetCast|BRAVIA|AFT|Android TV|Google TV|HbbTV|Opera TV|Roku|Xbox|PlayStation|CrKey|\bTV\b|Television|CE-HTML|Kylo|Espial|Viera|Aquos|Hisense|Vizio|Panasonic|Philips|LG |Samsung/i.test(ua);
+        var noPointer = !!(window.matchMedia && window.matchMedia("(pointer: none)").matches);
+        var bigPanel =
+          (window.screen && (screen.width || 0) >= 1000) ||
+          (window.screen && (screen.height || 0) >= 900);
+        var apply = function () {
+          var width = Math.max(
+            window.innerWidth || 0,
+            document.documentElement.clientWidth || 0
+          );
+          if (tv || noPointer || bigPanel || width >= 900) {
+            document.documentElement.classList.add("tv-mode");
+          } else {
+            document.documentElement.classList.remove("tv-mode");
+          }
+        };
+        apply();
+        window.addEventListener("resize", apply, { passive: true });
+
+        // Short landscape viewports scroll like a normal page (see .landscape-mode).
+        var landscape = window.matchMedia("(orientation: landscape) and (max-height: 600px)");
+        var applyLandscape = function () {
+          document.documentElement.classList.toggle("landscape-mode", landscape.matches);
+        };
+        applyLandscape();
+        if (landscape.addEventListener) {
+          landscape.addEventListener("change", applyLandscape);
+        } else if (landscape.addListener) {
+          landscape.addListener(applyLandscape);
+        }
+        window.addEventListener("orientationchange", applyLandscape, { passive: true });
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body class="h-[100dvh] w-full flex flex-col justify-between items-center overflow-hidden overscroll-none selection:bg-teal-700 selection:text-white">
+
+  <!-- CALL VIEW (existing calling screen, shown from the Calls tab) -->
+  <div id="callView" class="wa-callview w-full max-w-md flex-1 min-h-0 flex-col" style="display:none">
+
+  <!-- Always-visible back button (top-left) — hidden old header ke andar tha -->
+  <button id="callScreenBackBtn" class="absolute top-3 left-3 z-[60] w-10 h-10 rounded-full bg-black/45 border border-white/20 text-white backdrop-blur flex items-center justify-center active:scale-90 transition" title="Back">
+    <i class="fa-solid fa-arrow-left text-base"></i>
+  </button>
+
+  <!-- TOP BAR -->
+  <header id="callTopHeader" class="w-full max-w-md px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21] z-20">
+    <div class="flex items-center space-x-3">
+      <button id="callBackToChatsBtn" class="p-2 -ml-2 rounded-full text-emerald-400 hover:bg-zinc-800 active:scale-90 transition" title="Back to Chats">
+        <i class="fa-solid fa-arrow-left text-base"></i>
+      </button>
+      <div class="w-9 h-9 rounded-full bg-emerald-700 flex items-center justify-center text-white font-bold shadow-md">
+        <i class="fa-solid fa-lock text-sm"></i>
+      </div>
+      <div>
+        <h1 class="text-base font-semibold leading-tight">Private DuoCall</h1>
+        <div class="flex items-center space-x-1.5">
+          <span id="p2pStatusDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span id="p2pStatusText" class="text-xs text-gray-400">Connecting to P2P net...</span>
+        </div>
+        <div id="partnerStatusRow" class="flex items-center space-x-1.5 mt-0.5 cursor-pointer active:opacity-70" title="Tap to retry partner connection">
+          <span id="partnerStatusDot" class="w-2 h-2 rounded-full bg-zinc-600"></span>
+          <span id="partnerStatusText" class="text-[11px] text-gray-500">user2: checking...</span>
+          <i id="partnerRetryIcon" class="fa-solid fa-rotate-right text-[9px] text-emerald-500/80"></i>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Profile Switcher Dropdown / Mode -->
+    <div class="flex items-center space-x-1">
+      <button id="hdVoiceBtn" class="px-2 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-400 text-[10px] font-bold tracking-wide transition" title="HD Voice: OFF (this phone)">HD</button>
+      <button id="musicTopBtn" class="relative p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-emerald-400 transition" title="Listen Together">
+        <i class="fa-solid fa-music text-sm"></i>
+        <span id="musicTopBadge" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse border border-[#111b21]"></span>
+      </button>
+      <button id="chatBtn" class="relative p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-emerald-400 transition" title="Chat">
+        <i class="fa-solid fa-comment-dots text-sm"></i>
+        <span id="chatUnreadBadge" style="display:none" class="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#00a884] text-[9px] font-bold text-white items-center justify-center">0</span>
+      </button>
+      <button id="historyBtn" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-300 transition" title="Call History">
+        <i class="fa-solid fa-clock-rotate-left text-sm"></i>
+      </button>
+      <button id="appRefreshBtn" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-300 transition" title="Refresh app (latest version)">
+        <i class="fa-solid fa-rotate-right text-sm"></i>
+      </button>
+      <button id="shareLinkBtn" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-emerald-400 transition" title="Copy Friend Invite Link">
+        <i class="fa-solid fa-share-nodes text-sm"></i>
+      </button>
+      <button id="toggleSetupModal" class="p-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-gray-300 transition" title="Room & Profile Setup">
+        <i class="fa-solid fa-gear text-sm"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- NETWORK STATUS BANNER (offline / weak network) -->
+  <div id="networkBanner" class="hidden w-full max-w-md px-3 pt-2 z-30">
+    <div id="networkBannerInner" class="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl shadow-xl border text-xs font-semibold">
+      <i id="networkBannerIcon" class="fa-solid fa-triangle-exclamation"></i>
+      <span id="networkBannerText" class="flex-1">Network issue</span>
+    </div>
+  </div>
+
+  <!-- MAIN CONTAINER (WhatsApp calling view) -->
+  <main class="w-full max-w-md flex-1 relative flex flex-col items-center justify-center p-5 overflow-hidden">
+    
+    <!-- Remote Video Element (Active on video call) -->
+    <video id="remoteVideo" autoplay playsinline class="absolute inset-0 w-full h-full object-cover hidden z-0 bg-black"></video>
+
+    <!-- PIP (draggable, tap = swap fullscreen) -->
+    <div id="localVideoContainer" class="local-pip bg-black hidden">
+      <video id="localVideo" autoplay playsinline muted class="w-full h-full object-cover -scale-x-100"></video>
+      <div class="pip-hint">drag • tap = bada karo</div>
+    </div>
+
+    <!-- CALL HEADER INFO -->
+    <div class="z-10 w-full flex flex-col items-center text-center flex-1 justify-center">
+      <!-- Call Security Badge -->
+      <div id="securityBadge" class="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-[11px] text-gray-300 mb-6">
+        <i class="fa-solid fa-shield-halved text-emerald-400"></i>
+        <span>Direct P2P • WebRTC Encrypted</span>
+      </div>
+
+      <!-- User Avatar / Calling Ripple Card -->
+      <div class="relative my-4 flex items-center justify-center">
+        <div id="pulseEffect" class="w-36 h-36 rounded-full bg-emerald-500/10 flex items-center justify-center">
+          <div class="w-28 h-28 rounded-full bg-emerald-500/20 flex items-center justify-center">
+            <div id="remoteAvatarWrapper" class="w-24 h-24 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center text-white text-3xl font-bold shadow-xl overflow-hidden border-2 border-emerald-400">
+              <span id="remoteAvatarInitial">F</span>
+              <img id="remoteAvatarImg" src="avatar-default.jpg" alt="Avatar" class="w-full h-full object-cover hidden" onerror="this.classList.add('hidden')">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Peer Name & Call Status -->
+      <h2 id="partnerName" class="text-2xl font-bold text-white tracking-wide mt-2">Friend</h2>
+      <p id="callStateLabel" class="text-sm font-medium text-emerald-400 mt-1">Ready to call</p>
+      <div id="callTimer" class="text-xs font-mono tracking-widest text-gray-400 mt-1 hidden">00:00</div>
+      <div id="callQuality" class="hidden items-center justify-center gap-1.5 mt-2 text-[11px] font-medium text-gray-400 cursor-pointer" aria-live="polite" title="Tap for detailed network stats">
+        <span id="qualityDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="qualityText">Network: checking...</span>
+        <i class="fa-solid fa-chevron-right text-[8px] opacity-50"></i>
+      </div>
+
+      <!-- LIVE BITRATE + GRAPH (call only) -->
+      <div id="bitratePanel" class="hidden w-full max-w-xs mt-3 rounded-2xl bg-black/35 border border-white/10 px-3 py-2 text-left">
+        <div class="flex items-center justify-between text-[10px] text-gray-300">
+          <span class="font-semibold"><i class="fa-solid fa-chart-line text-emerald-400 mr-1"></i>Live Bitrate</span>
+          <span id="bitrateTotal" class="font-mono text-emerald-300">0 kbps</span>
+        </div>
+        <canvas id="bitrateGraph" width="260" height="40" class="w-full h-10 mt-1"></canvas>
+        <div class="flex items-center justify-between text-[10px] mt-1 font-mono">
+          <span id="bitrateAudio" class="text-emerald-400">A 0 kbps</span>
+          <span id="bitrateVideo" class="text-sky-400">V 0 kbps</span>
+          <span id="bitrateData" class="text-gray-400">0.00 MB</span>
+        </div>
+        <div id="netStatsLine" class="text-[10px] font-mono text-gray-400 mt-1">RTT — • Loss — • Jitter —</div>
+      </div>
+
+      <!-- Visual Audio Frequency Spectrum (Live voice bars) -->
+      <div id="audioSpectrum" class="flex items-center justify-center gap-1.5 h-10 mt-5 opacity-80">
+        <div class="bar w-1.5 bg-emerald-400 rounded-full h-3"></div>
+        <div class="bar w-1.5 bg-emerald-400 rounded-full h-5"></div>
+        <div class="bar w-1.5 bg-emerald-400 rounded-full h-8"></div>
+        <div class="bar w-1.5 bg-emerald-400 rounded-full h-4"></div>
+        <div class="bar w-1.5 bg-emerald-400 rounded-full h-6"></div>
+      </div>
+    </div>
+
+    <!-- NOTIFICATION POPUP (e.g. Copied link, Info) -->
+    <div id="toastMessage" class="z-[70] py-2 px-4 rounded-xl bg-zinc-800/90 border border-zinc-700 text-xs font-medium text-white shadow-xl transition-all duration-300 opacity-0 pointer-events-none transform translate-y-3">
+      Notification text
+    </div>
+
+    <!-- BOTTOM CALL CONTROL PANEL -->
+    <div class="z-20 w-full flex flex-col items-center gap-4">
+      
+      <!-- Number dialing ab Calls tab par hai (upar) — yahan duplicate nahi -->
+
+      <!-- Idle Dial Buttons (When not in call) -->
+      <div id="dialControls" class="w-full flex items-center justify-center gap-5">
+        <button id="btnStartVoiceCall" class="flex-1 py-3.5 px-4 rounded-2xl bg-[#00a884] hover:bg-[#008f6f] active:scale-95 text-white font-semibold flex items-center justify-center space-x-2 shadow-lg shadow-emerald-900/40 transition">
+          <i class="fa-solid fa-phone"></i>
+          <span>Voice Call</span>
+        </button>
+
+        <button id="btnStartVideoCall" class="flex-1 py-3.5 px-4 rounded-2xl bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-white font-semibold flex items-center justify-center space-x-2 border border-zinc-700 shadow-md transition">
+          <i class="fa-solid fa-video text-emerald-400"></i>
+          <span>Video Call</span>
+        </button>
+      </div>
+
+      <!-- Cancel button (visible while dialing / waiting for friend) -->
+      <div id="cancelControls" class="w-full hidden flex-col items-center justify-center gap-2">
+        <button id="btnCancelCall" class="w-16 h-16 rounded-full bg-red-600 hover:bg-red-700 active:scale-90 flex items-center justify-center text-white text-2xl shadow-lg shadow-red-900/50 transition">
+          <i class="fa-solid fa-phone-slash"></i>
+        </button>
+        <span class="text-xs text-gray-400 font-medium">Cancel</span>
+      </div>
+
+      <!-- More call options — extra features tucked away WhatsApp-style -->
+      <div id="callMorePanel" class="hidden w-full py-4 px-3 rounded-3xl bg-[#202c33]/95 backdrop-blur-md border border-white/5 shadow-2xl">
+        <div class="grid grid-cols-4 gap-y-4 gap-x-2">
+          <div class="wa-call-btn">
+            <button id="btnFlipCam" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Flip camera">
+              <i class="fa-solid fa-camera-rotate"></i>
+            </button>
+            <span>Flip</span>
+          </div>
+          <div class="wa-call-btn">
+            <button id="btnOpenEffects" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Filters &amp; Voice">
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+            </button>
+            <span>Effects</span>
+          </div>
+          <div class="wa-call-btn">
+            <button id="btnSnapshot" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Snapshot">
+              <i class="fa-solid fa-camera"></i>
+            </button>
+            <span>Capture</span>
+          </div>
+          <div class="wa-call-btn">
+            <button id="musicCallBtn" class="relative w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Listen Together">
+              <i class="fa-solid fa-music"></i>
+              <span id="musicCallBadge" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse border border-[#202c33]"></span>
+            </button>
+            <span>Music</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active In-Call Controls (WhatsApp style floating toolbar) -->
+      <div id="activeControls" class="w-full py-4 px-2 rounded-3xl bg-[#202c33]/90 backdrop-blur-md border border-white/5 flex items-center justify-around shadow-2xl hidden">
+        
+        <!-- Toggle Microphone Button (WhatsApp: icon + label) -->
+        <div class="wa-call-btn">
+          <button id="btnToggleMic" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
+            <i class="fa-solid fa-microphone" id="micIcon"></i>
+          </button>
+          <span>Mute</span>
+        </div>
+
+        <!-- Toggle Video / Camera Button -->
+        <div class="wa-call-btn">
+          <button id="btnToggleCam" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition">
+            <i class="fa-solid fa-video" id="camIcon"></i>
+          </button>
+          <span>Video</span>
+        </div>
+
+        <!-- Speaker Toggle (label) -->
+        <div class="wa-call-btn">
+          <button id="btnToggleSpeaker" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="Speaker">
+            <i class="fa-solid fa-volume-high" id="speakerIcon"></i>
+          </button>
+          <span>Speaker</span>
+        </div>
+
+        <!-- End Call Button (label) -->
+        <div class="wa-call-btn">
+          <button id="btnEndCall" class="w-12 h-12 rounded-full bg-red-600 hover:bg-red-700 active:scale-90 flex items-center justify-center text-white text-lg shadow-lg shadow-red-900/50 transition">
+            <i class="fa-solid fa-phone-slash"></i>
+          </button>
+          <span>End</span>
+        </div>
+
+        <!-- More: flip camera / effects / snapshot / music live in its sheet (extreme right, last) -->
+        <div class="wa-call-btn">
+          <button id="btnCallMore" class="w-11 h-11 rounded-full bg-zinc-700/80 hover:bg-zinc-600 active:scale-95 flex items-center justify-center text-white text-base transition" title="More call options">
+            <i class="fa-solid fa-ellipsis-vertical" id="callMoreIcon"></i>
+          </button>
+          <span>More</span>
+        </div>
+
+      </div>
+
+    </div>
+  </main>
+  </div><!-- /callView -->
+
+    <!-- INCOMING CALL MODAL OVERLAY -->
+    <div id="incomingCallModal" class="fixed inset-0 bg-[#0b141a]/95 backdrop-blur-md z-[75] flex flex-col justify-between items-center py-14 px-6 hidden">
+      <div class="text-center mt-6">
+        <h3 id="incomingCallerName" class="text-3xl font-bold text-white mt-2">Friend</h3>
+      </div>
+
+      <div class="relative w-32 h-32 rounded-full voice-pulse flex items-center justify-center bg-emerald-500/20">
+        <div class="w-24 h-24 rounded-full bg-emerald-600 flex items-center justify-center text-white text-3xl font-bold">
+          <i class="fa-solid fa-phone"></i>
+        </div>
+      </div>
+
+      <!-- Swipe hint (swipe up = accept, down = decline) -->
+      <div id="swipeHint" class="flex flex-col items-center gap-1 text-center select-none touch-none">
+        <i class="fa-solid fa-chevron-up text-emerald-400 text-lg animate-bounce"></i>
+        <span class="text-[11px] text-gray-400 font-medium">Swipe up to Accept · Swipe down to Decline</span>
+      </div>
+
+      <!-- Swipe / Accept Reject Action Buttons -->
+      <div class="w-full flex justify-around items-center max-w-xs mb-8">
+        <div class="flex flex-col items-center">
+          <button id="btnDeclineCall" class="w-16 h-16 rounded-full bg-red-600 text-white text-2xl flex items-center justify-center shadow-lg active:scale-90 transition shadow-red-900/40">
+            <i class="fa-solid fa-phone-slash"></i>
+          </button>
+          <span class="text-xs text-gray-400 mt-2 font-medium">Decline</span>
+        </div>
+
+        <div class="flex flex-col items-center">
+          <button id="btnAcceptCall" class="w-16 h-16 rounded-full bg-emerald-500 text-white text-2xl flex items-center justify-center shadow-lg active:scale-90 transition shadow-emerald-900/40 animate-bounce">
+            <i class="fa-solid fa-phone"></i>
+          </button>
+          <span class="text-xs text-gray-400 mt-2 font-medium">Accept</span>
+        </div>
+      </div>
+    </div>
+
+
+  <!-- WHATSAPP-STYLE HOME (Chats list) -->
+  <div id="waHome" class="wa-home w-full max-w-md">
+    <header class="w-full px-4 pt-3 pb-3 flex items-center justify-between">
+      <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">DuoCall</h1>
+      <div class="flex items-center gap-4 text-[#54656f]">
+        <button id="waCameraBtn" class="text-lg" title="Camera test"><i class="fa-solid fa-camera"></i></button>
+        <button id="waMenuBtn" class="text-lg" title="More options"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+      </div>
+    </header>
+
+    <div class="px-4 pb-2">
+      <div class="wa-search flex items-center gap-3 rounded-xl px-4 py-2.5 shadow-sm">
+        <i class="fa-solid fa-magnifying-glass text-sm"></i>
+        <input id="waSearch" type="text" class="flex-1 text-sm" placeholder="Search DuoCall" autocomplete="off">
+        <button id="waSearchClear" class="hidden text-xs text-gray-400"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+
+    <div id="waChips" class="flex gap-2 px-4 py-2 overflow-x-auto">
+      <button data-chip="all" class="wa-chip active shrink-0 px-3 py-1.5 rounded-full text-xs">All</button>
+      <button data-chip="unread" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">Unread</button>
+      <button data-chip="fav" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">Favourites</button>
+      <button data-chip="people" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">People</button>
+    </div>
+
+    <div id="waChatList" class="flex-1 min-h-0 overflow-y-auto"></div>
+
+    <button id="waNewChatBtn" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-2xl" title="New chat">
+      <i class="fa-solid fa-plus"></i>
+    </button>
+  </div>
+
+  <!-- WHATSAPP-STYLE CALLS HISTORY -->
+  <div id="waCalls" class="wa-calls w-full max-w-md hidden">
+    <header class="w-full px-4 pt-3 pb-3 flex items-center justify-between" style="background:#f0f2f5;border-bottom:1px solid var(--wa-line)">
+      <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Calls</h1>
+      <button id="waCallsMenuBtn" class="text-lg text-[#54656f]" title="More"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+    </header>
+    <!-- Call by number — ab Calls tab par hi (dhoondhne ki zarurat nahi) -->
+    <div class="px-4 pb-2 pt-1">
+      <div class="flex items-center gap-2">
+        <div class="flex-1 min-w-0 flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white border border-[var(--wa-line)]">
+          <i class="fa-solid fa-phone text-emerald-500 text-sm shrink-0"></i>
+          <input id="dialNumberInput" type="tel" inputmode="tel" class="w-full bg-transparent text-sm outline-none placeholder-gray-400" placeholder="Number se call karein" autocomplete="off" spellcheck="false">
+        </div>
+        <button id="dialNumberBtn" class="shrink-0 w-11 h-11 rounded-full bg-[#00a884] active:scale-95 text-white flex items-center justify-center shadow-md" title="Call"><i class="fa-solid fa-phone"></i></button>
+      </div>
+      <p id="dialNumberHint" class="text-[11px] text-gray-500 px-1 pt-1"></p>
+    </div>
+    <div class="px-4 pb-2">
+      <div class="wa-search flex items-center gap-3 rounded-xl px-4 py-2.5 shadow-sm">
+        <i class="fa-solid fa-magnifying-glass text-sm"></i>
+        <input id="waCallsSearch" type="text" class="flex-1 text-sm" placeholder="Search DuoCall" autocomplete="off">
+      </div>
+    </div>
+    <div class="flex gap-2 px-4 py-2">
+      <button data-callchip="all" class="wa-chip active shrink-0 px-3 py-1.5 rounded-full text-xs">All</button>
+      <button data-callchip="missed" class="wa-chip shrink-0 px-3 py-1.5 rounded-full text-xs">Missed</button>
+    </div>
+    <div id="waCallsList" class="flex-1 min-h-0 overflow-y-auto"></div>
+    <button id="waCallsFab" class="wa-fab absolute right-4 bottom-20 w-14 h-14 rounded-2xl text-white flex items-center justify-center text-2xl" title="New call"><i class="fa-solid fa-phone"></i></button>
+  </div>
+
+  <!-- WHATSAPP-STYLE UPDATES (status) -->
+  <div id="waUpdates" class="wa-calls w-full max-w-md hidden">
+    <header class="w-full px-4 pt-3 pb-3 flex items-center justify-between" style="background:#f0f2f5;border-bottom:1px solid var(--wa-line)">
+      <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Updates</h1>
+      <button id="waUpdatesSettingsBtn" class="text-lg text-[#54656f]" title="Settings"><i class="fa-solid fa-gear"></i></button>
+    </header>
+    <div id="waUpdatesList" class="flex-1 min-h-0 overflow-y-auto">
+      <div class="px-4 pt-3 pb-1 text-[11px] font-bold wa-section-label uppercase tracking-wide">Status</div>
+      <div id="waStatusRow" class="wa-row flex items-center gap-3 px-4 py-3"></div>
+      <div class="px-4 pt-4 pb-2 text-[11px] font-bold wa-section-label uppercase tracking-wide">Listen Together</div>
+      <button id="waMusicCard" class="wa-row w-full flex items-center gap-3 px-4 py-3 text-left active:bg-gray-50">
+        <div class="w-12 h-12 shrink-0 rounded-full bg-emerald-700 text-white flex items-center justify-center text-xl"><i class="fa-solid fa-music"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold text-sm text-[#111b21]">Music room</div>
+          <div id="waMusicCardStatus" class="text-xs text-gray-500 truncate">Saath me YouTube / radio suno</div>
+        </div>
+        <i class="fa-solid fa-chevron-right text-gray-400 text-sm"></i>
+      </button>
+      <div class="px-4 pt-4 pb-2 text-[11px] font-bold wa-section-label uppercase tracking-wide">Recent</div>
+      <div id="waUpdatesRecent" class="px-4 text-sm text-gray-500 text-xs leading-relaxed">
+        Paired friend ki online presence aur battery yahan dikh jayegi.
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAV -->
+  <nav id="waNav" class="wa-nav w-full max-w-md">
+    <button data-tab="chats" class="active"><span class="wa-nav-pill"><i class="fa-regular fa-message"></i></span><br>Chats</button>
+    <button data-tab="updates"><span class="wa-nav-pill"><i class="fa-regular fa-circle-dot"></i></span><br>Updates</button>
+    <button data-tab="calls"><span class="wa-nav-pill"><i class="fa-solid fa-phone"></i></span><br>Calls</button>
+    <button data-tab="settings"><span class="wa-nav-pill"><i class="fa-solid fa-gear"></i></span><br>Settings</button>
+  </nav>
+
+  <!-- SETTINGS SCREEN (WhatsApp-style) -->
+  <div id="waMore" class="wa-calls hidden" style="display:none;z-index:44">
+    <div class="w-full max-w-md h-full mx-auto flex flex-col bg-[#f0f2f5] text-[#111b21]">
+      <header class="w-full px-4 pt-4 pb-3 flex items-center justify-between" style="background:#f0f2f5;border-bottom:1px solid var(--wa-line)">
+        <h1 class="text-2xl font-bold tracking-tight" style="color:#00a884">Settings</h1>
+        <button id="waMoreClose" class="text-xl text-[#54656f]"><i class="fa-solid fa-xmark"></i></button>
+      </header>
+      <div class="flex-1 min-h-0 overflow-y-auto pb-6">
+        <!-- Profile card -->
+        <div id="waProfileCard" class="flex items-center gap-4 px-4 py-5 bg-white border-b border-[var(--wa-line)]">
+          <div class="w-16 h-16 rounded-full bg-emerald-700 text-white flex items-center justify-center text-2xl font-bold">F</div>
+          <div class="flex-1 min-w-0">
+            <div class="text-lg font-semibold truncate" id="waProfileName">Friend DuoCall</div>
+            <div class="text-xs text-gray-500 truncate" id="waProfileNumber">Private 2-person calling</div>
+          </div>
+          <i class="fa-solid fa-qrcode text-emerald-600 text-xl"></i>
+        </div>
+
+        <!-- Group: Account -->
+        <div class="px-4 pt-5 pb-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Account</div>
+        <div class="bg-white border-y border-[var(--wa-line)]">
+          <button id="moreSettings" class="wa-setting-row"><i class="fa-solid fa-user-gear w-6 text-emerald-600"></i><span>Profile &amp; pairing</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="moreNumber" class="wa-setting-row"><i class="fa-solid fa-phone w-6 text-emerald-600"></i><span>Call by number</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="moreShare" class="wa-setting-row"><i class="fa-solid fa-link w-6 text-emerald-600"></i><span>Invite link</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+        </div>
+
+        <!-- Group: Preferences -->
+        <div class="px-4 pt-5 pb-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Preferences</div>
+        <div class="bg-white border-y border-[var(--wa-line)]">
+          <button id="moreMusic" class="wa-setting-row"><i class="fa-solid fa-music w-6 text-emerald-600"></i><span>Listen Together</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="moreHistory" class="wa-setting-row"><i class="fa-solid fa-clock-rotate-left w-6 text-emerald-600"></i><span>Call history</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="waRefreshBtn" class="wa-setting-row"><i class="fa-solid fa-rotate-right w-6 text-emerald-600"></i><span>Refresh app</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+        </div>
+
+        <!-- Group: Device -->
+        <div class="px-4 pt-5 pb-1 text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Device</div>
+        <div class="bg-white border-y border-[var(--wa-line)]">
+          <button id="moreDebug" class="wa-setting-row"><i class="fa-solid fa-bug w-6 text-emerald-600"></i><span>Debug &amp; network stats</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <button id="moreFullScreen" class="wa-setting-row"><i class="fa-solid fa-expand w-6 text-emerald-600"></i><span id="fullScreenStatus">Full-screen calls</span><i class="fa-solid fa-chevron-right ml-auto text-gray-400 text-xs"></i></button>
+          <div class="wa-setting-row cursor-default"><i class="fa-solid fa-shield-halved w-6 text-emerald-600"></i><span>Direct P2P • WebRTC encrypted</span></div>
+        </div>
+
+        <div class="text-center text-[11px] text-gray-400 pt-6">DuoCall • Private 2-person calling</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- QUICK ROOM & PROFILE CONFIG MODAL -->
+  <div id="setupModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-sm max-h-[90vh] flex flex-col bg-[#202c33] border border-zinc-700 rounded-3xl text-white shadow-2xl overflow-hidden">
+      <div id="setupScroll" class="flex-1 min-h-0 overflow-y-auto p-6">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-700">
+        <h3 class="font-bold text-lg">2-Person Calling Setup</h3>
+        <button id="closeSetupModal" class="text-gray-400 hover:text-white p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="mt-4 space-y-4">
+        <!-- DIRECT-CALL: roles/room hidden — pairing is via the invite link
+             (friend's device ID). Kept in DOM for backward compatibility. -->
+        <div class="hidden">
+          <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Preferred Identity on this device</label>
+          <div class="grid grid-cols-2 gap-2 mt-1.5 p-1 bg-[#111b21] rounded-2xl border border-zinc-800">
+            <button id="roleMeBtn" class="py-2.5 rounded-xl text-xs font-bold transition bg-emerald-600 text-white">
+              <i class="fa-solid fa-user mr-1.5"></i> I am "User 1" (Me)
+            </button>
+            <button id="roleFriendBtn" class="py-2.5 rounded-xl text-xs font-bold transition text-gray-400 hover:text-white">
+              <i class="fa-solid fa-user-group mr-1.5"></i> I am "User 2" (Friend)
+            </button>
+          </div>
+          <label class="flex items-start gap-2 mt-2 cursor-pointer select-none">
+            <input id="autoRoleToggle" type="checkbox" checked class="mt-0.5 w-4 h-4 shrink-0 accent-emerald-500">
+            <span class="text-[11px] text-gray-400 leading-snug">Auto role adjust <span class="text-emerald-400">(recommended)</span> — agar dono phone par same role ho to ye phone khud doosra role le lega</span>
+          </label>
+        </div>
+
+        <!-- DIRECT-CALL pairing (no browser needed) -->
+        <div class="p-3 rounded-2xl bg-[#0b141a] border border-emerald-800/40">
+          <label class="text-xs font-semibold text-emerald-400 uppercase tracking-wider"><i class="fa-solid fa-link mr-1"></i> Pair with friend</label>
+          <p class="text-[11px] text-gray-400 mt-1 leading-snug">Apna code friend ko bhejein. Uska code yahan paste karke pair karein — browser ya link ki zarurat nahi.</p>
+          <div class="mt-2 flex items-center gap-2">
+            <div class="flex-1 min-w-0">
+              <span class="text-[10px] text-gray-500 uppercase">My code</span>
+              <div id="myPairCode" class="font-mono text-sm text-emerald-300 truncate select-all">—</div>
+            </div>
+            <button id="copyPairCodeBtn" type="button" class="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold shrink-0"><i class="fa-regular fa-copy mr-1"></i>Copy</button>
+          </div>
+          <div class="mt-2">
+            <span class="text-[10px] text-gray-500 uppercase">Friend code</span>
+            <div class="flex gap-2 mt-1">
+              <input type="text" id="friendPairCode" class="flex-1 min-w-0 px-3 py-2 bg-[#111b21] border border-zinc-700 rounded-xl text-sm font-mono text-emerald-400 focus:outline-none focus:border-emerald-500" placeholder="dc-xxxxxxxx" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button id="pairFriendBtn" type="button" class="px-3 py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-bold shrink-0">Pair</button>
+            </div>
+          </div>
+          <p id="pairStatus" class="text-[11px] text-gray-400 mt-2">Not paired</p>
+          <div class="mt-3 pt-3 border-t border-zinc-800">
+            <span class="text-[10px] text-gray-500 uppercase">Call by number — apna number register karein</span>
+            <div class="flex gap-2 mt-1">
+              <input type="tel" inputmode="tel" id="myNumberInput" class="flex-1 min-w-0 px-3 py-2 bg-[#111b21] border border-zinc-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500" placeholder="+91 98xxxxxx" autocomplete="off" spellcheck="false">
+              <button id="registerNumberBtn" type="button" class="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold shrink-0">Register</button>
+            </div>
+            <p id="numberRegStatus" class="text-[11px] text-gray-400 mt-1">Number register karne par friend aapko number se call kar sakta hai.</p>
+          </div>
+        </div>
+
+        <!-- Shared Secret Room Key (internal push topics only; hidden in direct-call) -->
+        <div class="hidden">
+          <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Shared Private Room Key</label>
+          <input type="text" id="sharedRoomKey" value="secret-call-room-99" class="w-full mt-1.5 px-3 py-2.5 bg-[#111b21] border border-zinc-700 rounded-xl text-sm focus:outline-none focus:border-emerald-500 font-mono text-emerald-400" placeholder="e.g. secret-room-123">
+          <p class="text-[11px] text-gray-400 mt-1">Dono phone par same room key honi chahiye. Room key ko password ki tarah sirf apne friend ke saath share karein.</p>
+        </div>
+
+        <!-- Call Audio Route (Bluetooth mic/speaker) -->
+        <div>
+          <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Call Audio Route</label>
+          <select id="audioRouteSelect" class="w-full mt-1.5 px-3 py-2.5 bg-[#111b21] border border-zinc-700 rounded-xl text-sm focus:outline-none focus:border-emerald-500 text-emerald-400">
+            <option value="auto">Auto — Bluetooth connected ho to use karo</option>
+            <option value="bt">Bluetooth headset (mic + speaker)</option>
+            <option value="phone">Phone / Earpiece</option>
+            <option value="speaker">Speaker</option>
+          </select>
+          <p id="callAudioStatus" class="text-[11px] text-gray-400 mt-1">Route: —</p>
+          <button id="retryBtBtn" class="w-full mt-1.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-bluetooth-b mr-1"></i> Retry Bluetooth (call ke dauran)
+          </button>
+          <p class="text-[11px] text-gray-500 mt-1">Bluetooth mic ke liye headset ka "Phone audio" profile ON hona chahiye. Native routing sirf APK me kaam karta hai.</p>
+        </div>
+
+        <!-- Mic & Camera permissions -->
+        <div class="pt-2 space-y-2 border-t border-zinc-700/60 pt-1">
+          <p class="text-[10px] text-gray-500 text-center uppercase tracking-wider mb-1">
+            Mic &amp; Camera permissions
+          </p>
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#111b21] border border-zinc-800">
+            <div class="flex items-center gap-2 min-w-0">
+              <i class="fa-solid fa-microphone text-sky-400 text-sm shrink-0"></i>
+              <span class="text-[11px] text-gray-300 truncate">Microphone</span>
+              <span id="micPermStatus" class="text-[10px] text-gray-500 truncate">checking...</span>
+            </div>
+            <button id="btnMicPerm" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] text-sky-400 font-semibold border border-zinc-700">Check / Grant</button>
+          </div>
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#111b21] border border-zinc-800">
+            <div class="flex items-center gap-2 min-w-0">
+              <i class="fa-solid fa-video text-sky-400 text-sm shrink-0"></i>
+              <span class="text-[11px] text-gray-300 truncate">Camera</span>
+              <span id="camPermStatus" class="text-[10px] text-gray-500 truncate">checking...</span>
+            </div>
+            <button id="btnCamPerm" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] text-sky-400 font-semibold border border-zinc-700">Check / Grant</button>
+          </div>
+          <p class="text-[10px] text-gray-500 text-center leading-snug">
+            Browser me prompt aaye to "Allow" karein. APK me denied ho to Android Settings → Apps → DuoCall → Permissions me allow karein.
+          </p>
+        </div>
+
+        <!-- Device features -->
+        <div class="pt-2 space-y-2">
+          <button id="enableNotificationsBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-bell mr-1"></i> Enable Call Notifications
+          </button>
+          <p id="notificationStatus" class="text-[11px] text-gray-400 text-center">Notifications: checking...</p>
+          <p id="apkVersionLine" class="text-[10px] text-gray-500 text-center font-mono leading-snug"></p>
+          <a id="downloadApkBtn" href="/DuoCall.apk" download="DuoCall.apk" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold flex items-center justify-center">
+            <i class="fa-solid fa-download mr-1"></i> Download DuoCall APK (v1.4.30)
+          </a>
+          <p class="text-[11px] text-gray-500 text-center">APK download na ho to Chrome me ye page kholo.</p>
+          <button id="installAppBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs text-white font-semibold hidden">
+            <i class="fa-solid fa-download mr-1"></i> Install DuoCall App
+          </button>
+          <button id="keepAwakeBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-mobile-screen-button mr-1"></i> Keep Screen Awake: ON
+          </button>
+          <button id="liteModeBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-amber-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-gauge-high mr-1"></i> Lite mode (fast scroll): OFF
+          </button>
+          <button id="fpsBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-gauge mr-1"></i> Show FPS: OFF
+          </button>
+          <button id="benchBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-fuchsia-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-stopwatch mr-1"></i> Scroll benchmark (1 tap)
+          </button>
+          <button id="openCameraTestBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-camera mr-1"></i> Test Camera &amp; Quality
+          </button>
+          <button id="openDebugBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-bug mr-1"></i> Debug &amp; Network Stats
+          </button>
+          <p class="text-[11px] text-gray-400 text-center">Call se pehle camera source, quality aur torch check karo.</p>
+          <p class="text-[11px] text-gray-400 text-center">Call ke time screen auto-off nahi hogi — screen off se mic band hone ka issue kam hota hai.</p>
+        </div>
+
+        <!-- Simulated Ring Test Button -->
+        <div class="pt-2">
+          <button id="btnSimulateIncoming" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-emerald-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-bell mr-1"></i> Test Incoming WhatsApp Ring Sound
+          </button>
+          <button id="btnTestNativeRing" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-fuchsia-400 font-medium border border-zinc-700 mt-1">
+            <i class="fa-solid fa-phone mr-1"></i> Test Background Ring (native)
+          </button>
+        </div>
+
+        <!-- Background watchdog (Boost / Xiaomi RAM cleaner) -->
+        <div class="pt-2 space-y-2 border-t border-zinc-700/60 pt-1">
+          <p class="text-[10px] text-gray-500 text-center uppercase tracking-wider mb-1">
+            Background stays alive even after Boost swipes all apps
+          </p>
+          <button id="btnBackgroundFix" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-sky-400 font-medium border border-zinc-700">
+            <i class="fa-solid fa-shield-halved mr-1"></i> Background fix (MIUI autostart)
+          </button>
+          <p id="bgStatusLine" class="text-[10px] text-gray-400 text-center">Background: checking...</p>
+        </div>
+
+        <!-- Push diagnostics (why a call did / did not ring) -->
+        <div class="pt-2 space-y-2 border-t border-zinc-700/60 pt-1">
+          <p class="text-[10px] text-gray-500 text-center uppercase tracking-wider mb-1">
+            Push / ring diagnostics
+          </p>
+          <p id="pushDiagLine" class="text-[10px] text-gray-400 text-center font-mono break-all">
+            Push: —
+          </p>
+        </div>
+
+        <button id="saveSetupBtn" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-semibold text-sm transition">
+          Apply & Reconnect
+        </button>
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CALL HISTORY MODAL -->
+  <div id="historyModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-sm max-h-[85vh] flex flex-col bg-[#202c33] border border-zinc-700 rounded-3xl text-white shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-700">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-clock-rotate-left text-emerald-400"></i>
+          <h3 class="font-bold text-lg">Call History</h3>
+        </div>
+        <button id="closeHistoryModal" class="text-gray-400 hover:text-white p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div id="historyList" class="flex-1 overflow-y-auto px-3 py-2 divide-y divide-zinc-800">
+        <p class="text-center text-xs text-gray-500 py-10">Abhi tak koi call nahi hui.</p>
+      </div>
+      <div class="px-4 py-3 border-t border-zinc-700">
+        <button id="clearHistoryBtn" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-red-400 font-medium border border-zinc-700">
+          <i class="fa-solid fa-trash-can mr-1"></i> Clear History
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SNAPCHAT-STYLE EFFECTS PANEL -->
+  <div id="effectsPanel" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4 hidden">
+    <div class="w-full max-w-sm max-h-[90vh] overflow-y-auto bg-[#202c33] border border-zinc-700 rounded-3xl text-white shadow-2xl p-5">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-700">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-sliders text-emerald-400"></i>
+          <h3 class="font-bold text-lg">Camera &amp; Effects</h3>
+        </div>
+        <button id="closeEffectsPanel" class="text-gray-400 hover:text-white p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="mt-4">
+        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Camera</label>
+        <div id="cameraSourceChips" class="grid grid-cols-3 gap-2 mt-2">
+          <button data-camera="front" class="camera-source-chip py-2 rounded-xl text-xs font-semibold border transition">Front</button>
+          <button data-camera="rear" class="camera-source-chip py-2 rounded-xl text-xs font-semibold border transition">Rear</button>
+          <button data-camera="device" class="camera-source-chip py-2 rounded-xl text-xs font-semibold border transition">Other</button>
+        </div>
+        <select id="cameraDeviceSelect" class="hidden w-full mt-2 px-3 py-2 bg-[#111b21] border border-zinc-700 rounded-xl text-xs text-gray-200"></select>
+        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider block mt-3">Camera Quality</label>
+        <div id="cameraQualityChips" class="grid grid-cols-4 gap-2 mt-2">
+          <button data-quality="auto" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">Auto</button>
+          <button data-quality="480p" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">480p</button>
+          <button data-quality="720p" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">720p</button>
+          <button data-quality="1080p" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">1080p</button>
+        </div>
+        <button id="torchToggleBtn" class="hidden w-full mt-2 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-amber-300 border border-zinc-700">
+          <i class="fa-solid fa-lightbulb mr-1"></i> Torch: OFF
+        </button>
+        <p id="cameraStatus" class="text-[11px] text-gray-500 mt-1.5">Camera: Front • Auto</p>
+      </div>
+
+      <div class="mt-4">
+        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Video Filter</label>
+        <div id="filterChips" class="grid grid-cols-3 gap-2 mt-2">
+          <button data-filter="none" class="filter-chip py-2 rounded-xl text-xs font-semibold border transition">None</button>
+          <button data-filter="warm" class="filter-chip py-2 rounded-xl text-xs font-semibold border transition">Warm</button>
+          <button data-filter="cool" class="filter-chip py-2 rounded-xl text-xs font-semibold border transition">Cool</button>
+          <button data-filter="bw" class="filter-chip py-2 rounded-xl text-xs font-semibold border transition">B&amp;W</button>
+          <button data-filter="soft" class="filter-chip py-2 rounded-xl text-xs font-semibold border transition">Soft</button>
+          <button data-filter="vivid" class="filter-chip py-2 rounded-xl text-xs font-semibold border transition">Vivid</button>
+        </div>
+        <p class="text-[11px] text-gray-500 mt-1.5">Filter sirf screen par lagta hai (video call me dikhega).</p>
+      </div>
+
+      <div class="mt-4">
+        <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Voice Changer</label>
+        <div id="voiceChips" class="grid grid-cols-2 gap-2 mt-2">
+          <button data-voice="normal" class="voice-chip py-2 rounded-xl text-xs font-semibold border transition">Normal</button>
+          <button data-voice="robot" class="voice-chip py-2 rounded-xl text-xs font-semibold border transition">Robot</button>
+          <button data-voice="bright" class="voice-chip py-2 rounded-xl text-xs font-semibold border transition">Chipmunk</button>
+          <button data-voice="deep" class="voice-chip py-2 rounded-xl text-xs font-semibold border transition">Deep</button>
+          <button data-voice="echo" class="voice-chip py-2 rounded-xl text-xs font-semibold border transition">Echo</button>
+          <button data-voice="radio" class="voice-chip py-2 rounded-xl text-xs font-semibold border transition">Radio</button>
+        </div>
+        <p class="text-[11px] text-gray-500 mt-1.5">Voice changer agle call se lagu hoga. Kharab lage to Normal kar dena.</p>
+      </div>
+
+      <button id="applyEffectsBtn" class="w-full mt-5 py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-semibold text-sm transition">
+        Done
+      </button>
+    </div>
+  </div>
+
+  <!-- PRE-CALL CAMERA TEST -->
+  <div id="cameraTestModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-sm max-h-[90vh] overflow-y-auto bg-[#202c33] border border-zinc-700 rounded-3xl p-5 text-white shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-700">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-camera text-emerald-400"></i>
+          <h3 class="font-bold text-lg">Camera Test</h3>
+        </div>
+        <button id="closeCameraTestBtn" class="text-gray-400 hover:text-white p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="relative mt-4 rounded-2xl overflow-hidden bg-black aspect-[3/4] border border-zinc-700">
+        <video id="cameraTestVideo" autoplay playsinline muted class="w-full h-full object-cover -scale-x-100"></video>
+        <div id="cameraTestStatus" class="absolute bottom-2 left-2 right-2 px-2 py-1 rounded-lg bg-black/60 text-[10px] text-gray-200">Starting camera...</div>
+      </div>
+
+      <div id="cameraTestSourceChips" class="grid grid-cols-3 gap-2 mt-3">
+        <button data-camera="front" class="camera-source-chip py-2 rounded-xl text-xs font-semibold border transition">Front</button>
+        <button data-camera="rear" class="camera-source-chip py-2 rounded-xl text-xs font-semibold border transition">Rear</button>
+        <button data-camera="device" class="camera-source-chip py-2 rounded-xl text-xs font-semibold border transition">Other</button>
+      </div>
+      <select id="cameraTestDeviceSelect" class="hidden w-full mt-2 px-3 py-2 bg-[#111b21] border border-zinc-700 rounded-xl text-xs text-gray-200"></select>
+
+      <div id="cameraTestQualityChips" class="grid grid-cols-4 gap-2 mt-2">
+        <button data-quality="auto" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">Auto</button>
+        <button data-quality="480p" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">480p</button>
+        <button data-quality="720p" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">720p</button>
+        <button data-quality="1080p" class="camera-quality-chip py-2 rounded-xl text-xs font-semibold border transition">1080p</button>
+      </div>
+
+      <button id="cameraTestTorchBtn" class="hidden w-full mt-2 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-amber-300 border border-zinc-700">
+        <i class="fa-solid fa-lightbulb mr-1"></i> Torch: OFF
+      </button>
+      <p class="text-[11px] text-gray-500 mt-2">Preview only — call start hone par yahi camera/quality use hogi.</p>
+
+      <button id="cameraTestDoneBtn" class="w-full mt-4 py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-semibold text-sm transition">
+        Done
+      </button>
+    </div>
+  </div>
+
+  <!-- CHAT OVERLAY (Snapchat-style input with left emoji button) -->
+  <div id="chatModal" class="wa-chat fixed inset-0 z-[45] bg-[#f0f2f5] flex-col hidden" style="display:none">
+    <header class="w-full px-3 py-2.5 flex items-center justify-between border-b wa-border bg-[#f0f2f5]">
+      <div class="flex items-center gap-2">
+        <button id="closeChatBtn" class="p-2 -ml-1 wa-chat-icon active:scale-90 transition" title="Back">
+          <i class="fa-solid fa-arrow-left text-lg"></i>
+        </button>
+        <div id="chatAvatar" class="w-9 h-9 rounded-full bg-emerald-700 flex items-center justify-center text-white font-bold shadow-md">
+          <i class="fa-solid fa-user text-sm"></i>
+        </div>
+        <div>
+          <h2 id="chatPartnerName" class="wa-chat-head-title text-sm font-semibold leading-tight">Friend</h2>
+          <p id="chatPartnerStatus" class="wa-chat-head-sub text-[11px]">Online • P2P encrypted</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="chatVideoCallBtn" class="p-2 wa-chat-icon active:scale-90 transition" title="Video call"><i class="fa-solid fa-video text-base"></i></button>
+        <button id="chatVoiceCallBtn" class="p-2 wa-chat-icon active:scale-90 transition" title="Voice call"><i class="fa-solid fa-phone text-base"></i></button>
+        <button id="clearChatBtn" class="p-2 wa-chat-icon active:scale-90 transition" title="Clear chat">
+          <i class="fa-solid fa-ellipsis-vertical text-sm"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Floating draggable PiP (friend's live video) in chat -->
+    <div id="chatPip" class="hidden absolute right-2 top-14 z-30 w-24 h-40 rounded-2xl overflow-hidden border-2 border-emerald-500 shadow-2xl bg-black touch-none cursor-grab select-none" style="touch-action:none">
+      <video id="chatPipVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+      <div class="absolute top-1 left-1 flex items-center gap-1 text-[9px] bg-emerald-600/95 px-1.5 py-0.5 rounded-full text-white font-bold"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>LIVE</div>
+    </div>
+
+    <div id="chatMessages" class="wa-wallpaper flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2"></div>
+
+    <!-- Message action menu (long-press / right-click) -->
+    <div id="chatActionMenu" class="hidden absolute z-[50] rounded-xl bg-white shadow-xl border border-gray-200 py-1 w-40 text-sm text-[#111b21]" style="display:none">
+      <button data-act="reply" class="w-full text-left px-4 py-2 hover:bg-gray-100"><i class="fa-solid fa-reply mr-2 text-emerald-600"></i>Reply</button>
+      <button data-act="react" class="w-full text-left px-4 py-2 hover:bg-gray-100"><i class="fa-solid fa-face-smile mr-2 text-amber-500"></i>React</button>
+      <button data-act="forward" class="w-full text-left px-4 py-2 hover:bg-gray-100"><i class="fa-solid fa-share mr-2 text-sky-600"></i>Forward</button>
+      <button data-act="delete" class="w-full text-left px-4 py-2 hover:bg-gray-100 text-red-600"><i class="fa-solid fa-trash mr-2"></i>Delete</button>
+    </div>
+    <!-- Emoji reaction picker -->
+    <div id="chatReactionBar" class="hidden absolute z-[51] rounded-full bg-white shadow-xl border border-gray-200 px-2 py-1 flex gap-1 text-xl" style="display:none">
+      <button data-emoji="👍">👍</button><button data-emoji="❤️">❤️</button><button data-emoji="😂">😂</button>
+      <button data-emoji="😮">😮</button><button data-emoji="😢">😢</button><button data-emoji="🙏">🙏</button>
+    </div>
+    <!-- Reply preview bar -->
+    <div id="chatReplyBar" class="hidden px-4 py-2 border-t wa-border bg-[#f0f2f5] flex items-center gap-2" style="display:none">
+      <div class="flex-1 border-l-2 border-emerald-500 pl-2">
+        <div id="chatReplyName" class="text-[11px] font-semibold text-emerald-700"></div>
+        <div id="chatReplyText" class="text-xs text-gray-600 truncate"></div>
+      </div>
+      <button id="chatReplyCancel" class="text-gray-500 text-lg"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
+    <!-- Snapchat-style presence peek: partner avatar bottom-left + typing bubble -->
+    <div id="chatPresencePeek" class="hidden absolute left-2 bottom-16 z-20 pointer-events-none">
+      <div class="relative flex items-end">
+        <div id="chatPresenceAvatar" class="w-11 h-11 rounded-full bg-emerald-700 border-2 border-emerald-400 flex items-center justify-center text-white font-bold text-lg shadow-xl">F</div>
+        <div id="chatPresenceEmoji" class="text-2xl -ml-2 -mb-1 drop-shadow-lg">👋</div>
+        <div id="chatPresenceBubble" class="hidden absolute -top-7 left-2 bg-white text-gray-900 rounded-full px-2.5 py-1 shadow-lg text-xs font-bold tracking-widest">
+          <span class="dc-typing-dot">•</span><span class="dc-typing-dot" style="animation-delay:0.2s">•</span><span class="dc-typing-dot" style="animation-delay:0.4s">•</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="wa-composer px-3 pt-2 pb-4 border-t wa-border bg-[#f0f2f5]">
+      <!-- Emoji panel (opens from the bottom-left emoji button) -->
+      <div id="emojiPanel" class="hidden pb-3">
+        <div id="emojiGrid" class="grid grid-cols-8 gap-1 max-h-44 overflow-y-auto"></div>
+      </div>
+
+      <div id="voiceRecordBar" class="hidden items-center gap-2 mb-2 px-3 py-2 rounded-2xl bg-[#202c33] border border-red-500/40">
+        <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
+        <span id="voiceRecordTime" class="text-xs text-white font-mono">0:00</span>
+        <span class="text-[10px] text-gray-400 flex-1">Recording… (max 2 min)</span>
+        <button id="voiceCancelBtn" class="w-8 h-8 shrink-0 rounded-full bg-zinc-700 text-gray-200 active:scale-90 flex items-center justify-center" title="Cancel">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+        <button id="voiceSendBtn" class="w-8 h-8 shrink-0 rounded-full bg-emerald-600 text-white active:scale-90 flex items-center justify-center" title="Send voice note">
+          <i class="fa-solid fa-paper-plane text-xs"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <!-- Snapchat-style emoji button, bottom-left for both users -->
+        <button id="btnEmoji" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 text-lg leading-none flex items-center justify-center transition" title="Emoji">
+          😊
+        </button>
+        <input id="chatInput" type="text" maxlength="1000" autocomplete="off" enterkeyhint="send"
+          class="wa-input flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-white border border-[#e9edef] text-sm focus:outline-none"
+          placeholder="Message">
+        <button id="btnAttach" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 flex items-center justify-center transition" title="Attach photo">
+          <i class="fa-solid fa-paperclip text-sm"></i>
+        </button>
+        <button id="btnCamera" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 flex items-center justify-center transition" title="Camera">
+          <i class="fa-solid fa-camera text-sm"></i>
+        </button>
+        <button id="btnVoice" class="wa-round w-9 h-9 shrink-0 rounded-full active:scale-90 flex items-center justify-center transition" title="Voice note">
+          <i id="btnVoiceIcon" class="fa-solid fa-microphone text-sm"></i>
+        </button>
+        <button id="btnSendChat" class="w-9 h-9 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 items-center justify-center text-white transition hidden" title="Send" style="display:none">
+          <i class="fa-solid fa-paper-plane text-xs"></i>
+        </button>
+      </div>
+      <input id="photoInput" type="file" accept="image/*" multiple class="hidden" style="display:none">
+    </div>
+  </div>
+
+  <!-- PHOTO VIEWER -->
+  <div id="photoViewer" class="fixed inset-0 z-[70] bg-black/95 hidden items-center justify-center" style="display:none">
+    <button id="photoViewerClose" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 text-white flex items-center justify-center active:scale-90" title="Close">
+      <i class="fa-solid fa-xmark text-lg"></i>
+    </button>
+    <img id="photoViewerImg" class="max-w-full max-h-full object-contain" alt="Photo">
+    <a id="photoViewerDownload" class="absolute bottom-6 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-full bg-emerald-600 text-white text-xs font-semibold shadow-xl" download="duocall-photo.jpg">
+      <i class="fa-solid fa-download mr-1"></i> Download
+    </a>
+  </div>
+
+  <!-- DEBUG / NETWORK STATS -->
+  <div id="debugModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[65] flex items-center justify-center p-3 hidden">
+    <div class="w-full max-w-md max-h-[90vh] flex flex-col bg-[#111b21] border border-zinc-700 rounded-3xl text-white shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-zinc-700">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-bug text-emerald-400"></i>
+          <h3 class="font-bold text-base">Debug &amp; Network Stats</h3>
+        </div>
+        <button id="closeDebugBtn" class="text-gray-400 hover:text-white p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div id="debugBody" class="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2 text-[11px]"></div>
+      <div class="px-4 py-3 border-t border-zinc-700 flex gap-2">
+        <button id="debugRefreshBtn" class="flex-1 py-2 rounded-xl bg-zinc-800 active:scale-95 text-[11px] font-semibold text-emerald-400">⟳ Refresh</button>
+        <button id="debugCopyBtn" class="flex-1 py-2 rounded-xl bg-zinc-800 active:scale-95 text-[11px] font-semibold text-gray-200">Copy</button>
+        <button id="debugDownloadBtn" class="flex-1 py-2 rounded-xl bg-emerald-600 active:scale-95 text-[11px] font-semibold text-white">Download</button>
+        <button id="debugResetBtn" class="flex-1 py-2 rounded-xl bg-red-600/80 active:scale-95 text-[11px] font-semibold text-white" title="Force reconnect (clean re-register)">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LISTEN TOGETHER (synced YouTube player + shared queue) -->
+  <div id="musicRoom" class="fixed inset-0 z-[47] flex-col hidden" style="display:none">
+    <div id="dcMusicAmbient" aria-hidden="true"><img id="dcMusicAmbientImg" src="" alt=""></div>
+    <header class="w-full px-4 py-3 flex items-center justify-between border-b wa-border bg-[#111b21]/70 backdrop-blur-sm">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="closeMusicBtn" class="p-2 -ml-2 text-gray-300 hover:text-white active:scale-90 transition" title="Minimize">
+          <i class="fa-solid fa-arrow-left text-lg"></i>
+        </button>
+        <div class="w-9 h-9 shrink-0 rounded-full bg-emerald-700 flex items-center justify-center text-white font-bold shadow-md">
+          <i class="fa-solid fa-music text-sm"></i>
+        </div>
+        <div class="min-w-0">
+          <h2 class="text-sm font-semibold leading-tight">Listen Together</h2>
+          <p id="musicSyncStatus" class="text-[11px] text-emerald-400 truncate">Queue khaali hai</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="musicResyncBtn" class="shrink-0 w-9 h-9 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-gray-300 transition" title="Sync refresh">
+          <i class="fa-solid fa-arrows-rotate text-sm"></i>
+        </button>
+        <button id="musicLeaveBtn" class="shrink-0 px-3 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-[11px] font-semibold text-gray-300 transition">
+          Leave
+        </button>
+      </div>
+    </header>
+
+    <!-- Floating draggable PiP (friend's live video) on the music screen -->
+    <div id="musicPip" class="hidden absolute right-2 top-16 z-30 w-24 h-40 rounded-2xl overflow-hidden border-2 border-emerald-500 shadow-2xl bg-black touch-none cursor-grab select-none" style="touch-action:none">
+      <video id="musicPipVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+      <div class="absolute top-1 left-1 flex items-center gap-1 text-[9px] bg-emerald-600/95 px-1.5 py-0.5 rounded-full text-white font-bold"><span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>LIVE</div>
+    </div>
+
+    <!-- Player + title stay pinned above the scroll area. A live <video> or a
+         cross-origin YouTube iframe inside a scroller forces WebView onto
+         main-thread scrolling — that is what made this tab stutter. -->
+    <div class="shrink-0 w-full max-w-md mx-auto px-4 pt-4">
+        <!-- Player -->
+        <div class="relative w-full aspect-video rounded-2xl overflow-hidden bg-transparent border border-zinc-800/50">
+          <div id="musicPlayerFrame" class="w-full h-full bg-transparent"></div>
+          <div id="musicDirectFrame" class="hidden absolute inset-0 bg-transparent">
+            <video id="musicDirectVideo" playsinline preload="auto" class="w-full h-full object-contain bg-transparent"></video>
+            <div id="musicDirectArt" class="hidden absolute inset-0 flex-col items-center justify-center gap-3 bg-gradient-to-br from-emerald-950/60 via-black/40 to-black/30">
+              <img id="musicDirectArtBlur" class="dc-art-blur" src="" alt="" aria-hidden="true">
+              <i id="musicDirectIcon" class="fa-solid fa-music text-5xl text-emerald-400"></i>
+              <p id="musicDirectLabel" class="text-[11px] text-gray-500">Direct audio</p>
+            </div>
+          </div>
+          <div id="musicPlayerPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-center px-6 gap-2 bg-[#0b141a]/60">
+            <i class="fa-solid fa-circle-play text-4xl text-emerald-400"></i>
+            <p class="text-sm text-gray-300 font-medium">YouTube ya direct video link paste karo</p>
+            <p class="text-[11px] text-gray-500">MP4, WebM, HLS, MP3 — queue me add karte hi yahin chalega</p>
+          </div>
+          <div id="musicTapOverlay" class="absolute inset-0 hidden flex-col items-center justify-center text-center px-6 gap-2 bg-black/45 backdrop-blur-sm">
+            <button id="musicTapBtn" class="px-5 py-2.5 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-95 text-white text-sm font-semibold shadow-lg shadow-emerald-900/40 transition">
+              <i class="fa-solid fa-play mr-1"></i> Tap to listen
+            </button>
+            <p class="text-[11px] text-gray-400">Autoplay ke liye ek tap zaroori hai</p>
+          </div>
+          <button id="musicUnmuteBubble" class="hidden absolute bottom-2 right-2 z-10 px-2.5 py-1.5 rounded-full bg-black/75 border border-emerald-400/60 text-emerald-300 text-[11px] font-semibold shadow-lg active:scale-95 transition">
+            <i class="fa-solid fa-volume-xmark mr-1"></i> Sound on karo
+          </button>
+          <button id="musicSkipBtn" class="hidden absolute bottom-2 left-2 z-10 px-2.5 py-1.5 rounded-full bg-black/75 border border-amber-400/60 text-amber-300 text-[11px] font-semibold shadow-lg active:scale-95 transition" style="display:none">
+            <i class="fa-solid fa-forward mr-1"></i> Sponsor skip karo
+          </button>
+        </div>
+
+        <!-- Now playing -->
+        <div class="mt-3 mb-1">
+          <h3 id="musicNowTitle" class="text-sm font-semibold text-white truncate">Koi song nahi</h3>
+          <p id="musicNowMeta" class="text-[11px] text-gray-500">YouTube ya direct video/audio link paste karo</p>
+        </div>
+    </div>
+
+    <div id="musicScroller" class="flex-1 min-h-0 overflow-y-auto">
+      <div class="w-full max-w-md mx-auto px-4 pb-4">
+        <!-- Lyrics -->
+        <div class="mt-2">
+          <div class="flex items-center justify-between gap-2">
+            <button id="musicLyricsBtn" class="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 active:scale-95 transition">
+              <i class="fa-solid fa-microphone-lines mr-1"></i> Lyrics dikhao
+            </button>
+            <p id="musicSponsorNote" class="hidden text-[10px] text-amber-300/80 text-right" style="display:none">Sponsor segment mila • skip kar sakte ho</p>
+          </div>
+          <div id="musicLyrics" class="hidden mt-2 rounded-2xl bg-[#111b21] border border-zinc-800 p-3 max-h-48 overflow-y-auto" style="display:none">
+            <p class="text-xs text-gray-500">Lyrics load ho rahe hain...</p>
+          </div>
+        </div>
+
+        <!-- Seek -->
+        <div class="mt-2 flex items-center gap-3">
+          <span id="musicTimeNow" class="text-[11px] text-gray-400 font-mono w-10 text-right">0:00</span>
+          <input id="musicSeek" type="range" min="0" max="100" step="0.1" value="0" class="flex-1">
+          <span id="musicTimeTotal" class="text-[11px] text-gray-400 font-mono w-10">0:00</span>
+        </div>
+
+        <!-- Transport -->
+        <div class="mt-3 flex items-center justify-center gap-3">
+          <button id="musicBack5Btn" class="shrink-0 px-3 h-11 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-gray-200 text-xs font-bold transition" title="5 sec back">
+            <i class="fa-solid fa-rotate-left text-[11px] mr-1 text-emerald-400"></i>5s
+          </button>
+          <button id="musicPrevBtn" class="w-11 h-11 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-gray-200 transition" title="Previous">
+            <i class="fa-solid fa-backward-step"></i>
+          </button>
+          <button id="musicPlayBtn" class="w-14 h-14 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white shadow-lg shadow-emerald-900/40 transition" title="Play/Pause">
+            <i id="musicPlayIcon" class="fa-solid fa-play text-xl"></i>
+          </button>
+          <button id="musicNextBtn" class="w-11 h-11 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-gray-200 transition" title="Next">
+            <i class="fa-solid fa-forward-step"></i>
+          </button>
+          <button id="musicFwd5Btn" class="shrink-0 px-3 h-11 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-gray-200 text-xs font-bold transition" title="5 sec forward">
+            <i class="fa-solid fa-rotate-right text-[11px] mr-1 text-emerald-400"></i>5s
+          </button>
+        </div>
+
+        <!-- Volume -->
+        <div class="mt-3 flex items-center gap-2 text-gray-400">
+          <button id="musicMuteBtn" class="w-8 h-8 shrink-0 rounded-full hover:bg-zinc-800 active:scale-90 flex items-center justify-center transition" title="Mute (dono phones par synced)">
+            <i id="musicMuteIcon" class="fa-solid fa-volume-high text-xs"></i>
+          </button>
+          <input id="musicVolume" type="range" min="0" max="100" step="1" value="100" class="flex-1" title="Volume (dono phones par same)">
+        </div>
+
+        <!-- Radio (screen-off friendly direct streams) -->
+        <div class="mt-4 rounded-2xl bg-[#111b21] border border-zinc-800 overflow-hidden">
+          <div class="flex items-center justify-between px-4 py-2.5 border-b border-zinc-800">
+            <h4 class="text-xs font-semibold text-gray-300">
+              <i class="fa-solid fa-tower-broadcast mr-1 text-emerald-400"></i> Radio
+              <span class="text-gray-500 font-normal">— screen off par bhi chalta hai</span>
+            </h4>
+            <div class="flex items-center gap-2">
+              <button id="radioSyncBtn" class="text-[10px] font-semibold text-emerald-400 px-2 py-0.5 rounded-full border border-emerald-500/40 active:bg-emerald-500/10 transition" title="Friend ke saath radio sync karo">⟳ Sync</button>
+              <span id="radioLiveBadge" class="hidden text-[10px] font-bold text-red-400">● LIVE</span>
+            </div>
+          </div>
+          <div class="p-3">
+            <div class="flex items-center gap-2">
+              <input id="radioSearchInput" type="text" autocomplete="off" enterkeyhint="search" placeholder="Station dhundo (Bollywood, Hindi, Punjabi...)"
+                class="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500">
+              <button id="radioSearchBtn" class="shrink-0 w-10 h-10 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-white border border-zinc-700 shadow-md transition" title="Search">
+                <i class="fa-solid fa-magnifying-glass text-sm"></i>
+              </button>
+            </div>
+            <div id="radioChipRow" class="flex gap-1.5 mt-2 overflow-x-auto pb-1" style="scrollbar-width:none">              <button data-radio-q="Bollywood" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Bollywood</button>
+              <button data-radio-q="Hindi" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Hindi</button>
+              <button data-radio-q="Punjabi" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Punjabi</button>
+              <button data-radio-q="English hits" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">English</button>
+              <button data-radio-q="Tamil" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Tamil</button>
+              <button data-radio-q="EDM" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">EDM</button>
+              <button data-radio-q="Lofi" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Lofi</button>
+              <button data-radio-q="Bhakti" class="radio-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Bhakti</button>
+            </div>
+            <p id="radioSyncState" class="text-[10px] text-emerald-500/80 mt-1.5"></p>
+            <div id="radioResults" class="hidden mt-2 rounded-xl bg-[#0b141a] border border-zinc-800 divide-y divide-zinc-800/70 max-h-60 overflow-y-auto" style="display:none"></div>
+            <div id="radioNow" class="hidden mt-3 items-center gap-2" style="display:none">
+              <button id="radioPlayBtn" class="w-10 h-10 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white transition" title="Play/Pause">
+                <i id="radioPlayIcon" class="fa-solid fa-play text-sm"></i>
+              </button>
+              <div class="min-w-0 flex-1">
+                <p id="radioNowTitle" class="text-xs font-semibold text-white truncate">—</p>
+                <p id="radioNowMeta" class="text-[10px] text-gray-500 truncate">LIVE radio</p>
+              </div>
+              <input id="radioVolume" type="range" min="0" max="100" step="1" value="70" class="w-16" title="Radio volume">
+              <button id="radioStopBtn" class="w-8 h-8 shrink-0 rounded-full hover:bg-zinc-800 active:scale-90 flex items-center justify-center text-gray-400 transition" title="Stop">
+                <i class="fa-solid fa-stop text-xs"></i>
+              </button>
+            </div>
+            <p class="text-[10px] text-gray-500 mt-2 flex items-start gap-1.5">
+              <i class="fa-solid fa-circle-info mt-0.5 text-emerald-500/70"></i>
+              <span>Radio aur direct audio/MP3 screen band hone par bhi chal sakte hain. YouTube songs screen-off par YouTube khud pause karta hai — unke liye screen on rakho. Direct video screen-off par audio continue kar sakta hai.</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Shared queue -->
+        <div class="mt-4 rounded-2xl bg-[#111b21] border border-zinc-800 overflow-hidden">
+          <div class="flex items-center justify-between px-4 py-2.5 border-b border-zinc-800">
+            <h4 class="text-xs font-semibold text-gray-300">
+              <i class="fa-solid fa-list-ul mr-1 text-emerald-400"></i> Shared Queue
+              <span id="musicQueueCount" class="text-gray-500">(0)</span>
+            </h4>
+            <button id="musicClearBtn" class="text-[11px] text-gray-500 hover:text-red-400 active:scale-95 transition">Clear</button>
+          </div>
+          <div id="musicQueueList" class="max-h-56 overflow-y-auto divide-y divide-zinc-800/70">
+            <p class="text-center text-xs text-gray-500 py-6">Queue khaali hai</p>
+          </div>
+        </div>
+
+        <!-- YouTube Browse: kisi bhi card pe tap karo = app me play -->
+        <div class="mt-4">
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="text-xs font-semibold text-gray-300"><i class="fa-brands fa-youtube mr-1 text-red-500"></i> YouTube Browse <span class="text-gray-500 font-normal">— tap to play</span></h4>
+            <button id="musicRefreshBrowseBtn" class="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-emerald-400 text-[11px] font-semibold border border-zinc-700 transition" title="Gaane refresh karo">
+              <i class="fa-solid fa-arrows-rotate text-xs"></i> Refresh
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="musicSearchInput" type="text" autocomplete="off" enterkeyhint="search" placeholder="Search on YouTube... (Arijit, Old Hindi)"
+              class="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500">
+            <button id="musicSearchBtn" class="shrink-0 w-10 h-10 rounded-full bg-zinc-800 hover:bg-zinc-700 active:scale-90 flex items-center justify-center text-white border border-zinc-700 shadow-md transition" title="Search">
+              <i class="fa-solid fa-magnifying-glass text-sm"></i>
+            </button>
+          </div>
+          <div id="musicChipRow" class="flex gap-1.5 mt-2 overflow-x-auto pb-1" style="scrollbar-width:none">
+            <button data-chip-q="Hindi trending songs" class="music-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">🔥 Trending</button>
+            <button data-chip-q="Arijit Singh hits" class="music-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Arijit</button>
+            <button data-chip-q="Old Hindi songs" class="music-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Old Hindi</button>
+            <button data-chip-q="Punjabi songs" class="music-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Punjabi</button>
+            <button data-chip-q="Bollywood songs" class="music-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">Bollywood</button>
+            <button data-chip-q="EDM remix" class="music-chip shrink-0 px-2.5 py-1 rounded-full bg-zinc-800 text-[11px] text-gray-300 border border-zinc-700 active:bg-zinc-700">EDM</button>
+          </div>
+          <div id="musicSearchResults" class="hidden mt-2 rounded-2xl bg-[#111b21] border border-zinc-800 overflow-hidden divide-y divide-zinc-800/70" style="display:none"></div>
+        </div>
+
+        <!-- Add link -->
+        <div class="mt-3 pb-4">
+          <div class="flex items-center gap-2">
+            <input id="musicLinkInput" type="text" autocomplete="off" enterkeyhint="done" placeholder="YouTube ya direct video/audio link paste karo..."
+              class="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-[#202c33] border border-zinc-700 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500">
+            <button id="musicAddBtn" class="w-10 h-10 shrink-0 rounded-full bg-[#00a884] hover:bg-[#008f6f] active:scale-90 flex items-center justify-center text-white shadow-lg shadow-emerald-900/40 transition" title="Add to queue">
+              <i class="fa-solid fa-plus text-sm"></i>
+            </button>
+          </div>
+          <p class="text-[10px] text-gray-500 mt-2 flex items-start gap-1.5">
+            <i class="fa-solid fa-circle-info mt-0.5 text-emerald-500/70"></i>
+            <span>Dono phone par YouTube stream hota hai. Ad aaye to dono side wait hota hai aur ad ke baad saath resume hota hai. Echo se bachne ke liye headphones better hain.</span>
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TV / remote: make inner scroll panels focusable so D-pad arrows scroll them -->
+  <script>
+    (function () {
+      try {
+        if (!document.documentElement.classList.contains("tv-mode")) return;
+        document.querySelectorAll(".overflow-y-auto").forEach(function (el) {
+          if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+        });
+      } catch (e) {}
+    })();
+  </script>
+
+  <!-- Frame-time readout, enabled from Settings → Show FPS -->
+  <div id="dcMusicPill" class="dc-pill-hidden" aria-label="Ab chal raha music">
+    <img id="dcMusicPillArt" class="dc-pill-art" src="" alt="" aria-hidden="true">
+    <div id="dcMusicPillBody" class="dc-pill-body">
+      <i class="fa-solid fa-compact-disc text-emerald-300 text-sm"></i>
+      <span id="dcMusicPillTitle" class="dc-pill-title">Music chal raha hai</span>
+      <button id="dcMusicPillToggle" type="button" class="dc-pill-toggle" aria-label="Play/Pause"><i id="dcMusicPillIcon" class="fa-solid fa-pause text-xs"></i></button>
+    </div>
+  </div>
+
+  <div id="dcFps" class="hidden fixed top-2 right-2 z-[80] px-2 py-1 rounded-lg bg-black/85 border border-white/15 text-[10px] font-mono text-emerald-300 leading-tight pointer-events-none"></div>
+
+  <!-- SCRIPT LOGIC -->
+  <script src="permissions.js?v=1" defer></script>
+  <script src="app.js?v=159" defer></script>
+  <script src="player-ui.js?v=1" defer></script>
+  <script src="pip-mode.js?v=3" defer></script>
+</body>
+</html>
