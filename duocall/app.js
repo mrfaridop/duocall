@@ -7899,13 +7899,6 @@ function dcNativeMusic() {
   return null;
 }
 function tryUnmuteMusicPlayer() {
-  const ntNative = dcNativeMusic();
-  if (ntNative && musicNativeArmed) {
-    try {
-      "function" == typeof music.player.mute && music.player.mute();
-    } catch (e) {}
-    return;
-  }
   const t = currentMusicItem();
   if (isDirectMusicItem(t) && music.directEl) {
     try {
@@ -7927,6 +7920,8 @@ function tryUnmuteMusicPlayer() {
       "function" == typeof music.player.mute && music.player.mute();
       music.mutedBlocked = !1;
       hideMusicUnmuteBubble();
+      const dbg = document.getElementById("dc-native-status");
+      if (dbg) dbg.remove();
       return;
     }
   } catch (e) {}
@@ -8327,6 +8322,26 @@ function applyLoadToPlayer(e, t, a) {
           nt.playNativeAudio(e.videoId, (it && it.title) || "DuoCall music",
             (it && it.channel) || "DuoCall", Math.round(Math.max(0, Number(a) || 0) * 1000));
         } catch (err2) {}
+        // If resolution/playback fails on the device, show why so the user can
+        // report it. The iframe is no longer muted prematurely, so sound still
+        // comes from the WebView in that case.
+        setTimeout(function () {
+          try {
+            const n2 = dcNativeMusic();
+            if (!n2 || !musicNativeArmed) return;
+            if (n2.isNativeAudioPlaying && n2.isNativeAudioPlaying()) return;
+            let d = document.getElementById("dc-native-status");
+            if (!d) {
+              d = document.createElement("div");
+              d.id = "dc-native-status";
+              d.style.cssText =
+                "position:fixed;left:8px;bottom:8px;z-index:99999;background:rgba(0,0,0,.85);color:#0f0;font:12px monospace;padding:6px 8px;border-radius:6px;max-width:90vw";
+              document.body.appendChild(d);
+            }
+            d.textContent = "Native audio: " +
+              (n2.getNativeAudioState ? n2.getNativeAudioState() : "not playing");
+          } catch (err3) {}
+        }, 6000);
       }
     }
   } catch (err) {}

@@ -5,8 +5,10 @@
 // GET /api/yt-direct?id=VIDEO_ID
 // Response: { ok: true, url, itag, mime, bitrate, via, expiresInSeconds }
 //
-// Strategy: youtubei/v1/player with several public clients (no auth, no cookies),
-// then Piped instances as a last resort. Audio-only formats are preferred.
+// Strategy: logged-in youtubei (YT_COOKIES secret + SAPISIDHASH) first, then
+// unauthenticated public clients, then Piped. Audio-only formats preferred.
+
+const crypto = require("crypto");
 
 const API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 const PLAYER_URL = `https://www.youtube.com/youtubei/v1/player?key=${API_KEY}&prettyPrint=false`;
@@ -41,6 +43,24 @@ const CLIENTS = [
       osVersion: "18.3.1.22D72",
     },
     ua: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)",
+  },
+];
+
+// Logged-in clients tried before the anonymous ones. Google blocks datacenter
+// IPs unless a real account session is present; SAPISIDHASH is generated below.
+const AUTH_CLIENTS = [
+  {
+    name: "WEB",
+    version: "2.20250310.01.00",
+    clientName: 1,
+    ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  },
+  {
+    name: "ANDROID",
+    version: "20.10.38",
+    clientName: 3,
+    androidSdkVersion: 35,
+    ua: "com.google.android.youtube/20.10.38 (Linux; U; Android 13) gzip",
   },
 ];
 
@@ -105,10 +125,110 @@ async function fetchJson(url, options, timeoutMs) {
   const timer = setTimeout(() => controller.abort(), timeoutMs || 8000);
   try {
     const r = await fetch(url, { ...options, signal: controller.signal });
-    return { status: r.status, data: await r.json() };
+    const text = await r.text();
+    let data = {};
+    try { data = JSON.parse(text); } catch (e) {}
+    return { status: r.status, data, text };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Build the SAPISIDHASH Authorization header from a logged-in cookie jar. */
+function buildSapisidAuth(cookie) {
+  const m = /(?:^|;\s*)SAPISID=([^;]+)/.exec(cookie || "");
+  if (!m) return null;
+  const ts = Math.floor(Date.now() / 1000);
+  const origin = "https://www.youtube.com";
+  const hash = crypto
+    .createHash("sha1")
+    .update(`${ts} ${m[1]} ${origin}`)
+    .digest("hex");
+  return `SAPISIDHASH ${ts}_${hash}`;
+}
+
+async function viaAuthenticated(id, diagnostics) {
+  const cookies = process.env.YT_COOKIES || "";
+  if (!cookies) return null;
+  const authorization = buildSapisidAuth(cookies);
+
+  // WEB client needs a fresh visitorData token or it replies
+  // "The page needs to be reloaded." Fetch it from the logged-in homepage.
+  let visitorData = "";
+  try {
+    const home = await fetch("https://www.youtube.com/", {
+      headers: {
+        Cookie: cookies,
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      },
+    });
+    const html = await home.text();
+    const m = html.match(/"VISITOR_DATA":"([^"]+)"/);
+    if (m) visitorData = m[1];
+  } catch (e) {}
+  if (diagnostics) diagnostics.push(`auth:visitorData=${visitorData ? "present" : "missing"}`);
+
+  for (const client of AUTH_CLIENTS) {
+    try {
+      const contextClient = {
+        clientName: client.name,
+        clientVersion: client.version,
+        hl: "en",
+        gl: "US",
+        ...(client.androidSdkVersion
+          ? { androidSdkVersion: client.androidSdkVersion }
+          : {}),
+        ...(client.name === "WEB" && visitorData ? { visitorData } : {}),
+      };
+      const body = {
+        context: { client: contextClient },
+        videoId: id,
+        contentCheckOk: true,
+        racyCheckOk: true,
+      };
+      const headers = {
+        "Content-Type": "application/json",
+        "User-Agent": client.ua,
+        "X-Youtube-Client-Name": String(client.clientName),
+        "X-Youtube-Client-Version": client.version,
+        "Cookie": cookies,
+        ...(client.name === "WEB"
+          ? { Origin: "https://www.youtube.com", "X-Origin": "https://www.youtube.com" }
+          : {}),
+        ...(authorization ? { Authorization: authorization } : {}),
+      };
+      const { status, data, text } = await fetchJson(
+        PLAYER_URL,
+        { method: "POST", headers, body: JSON.stringify(body) },
+        10000
+      );
+      const playability = (data.playabilityStatus || {}).status;
+      if (diagnostics) {
+        diagnostics.push(
+          `auth:${client.name}/${client.version}: HTTP ${status} playability=${playability} reason=${String((data.playabilityStatus || {}).reason || "").slice(0, 90)} formats=${(((data.streamingData || {}).formats || []).length + ((data.streamingData || {}).adaptiveFormats || []).length)} raw=${status === 200 ? "" : String(text || "").slice(0, 120)}`
+        );
+      }
+      if (status !== 200 || playability !== "OK") continue;
+      const all = [
+        ...((data.streamingData || {}).formats || []),
+        ...((data.streamingData || {}).adaptiveFormats || []),
+      ];
+      const fmt = pickAudioFormat(all);
+      if (!fmt || !fmt.url) continue;
+      return {
+        ok: true,
+        url: fmt.url,
+        itag: fmt.itag,
+        mime: fmt.mimeType,
+        bitrate: fmt.bitrate || 0,
+        via: `auth-youtubei-${client.name}`,
+        expiresInSeconds: 21600,
+      };
+    } catch (e) {
+      // try next client
+    }
+  }
+  return null;
 }
 
 async function viaYoutubei(id, diagnostics) {
@@ -233,7 +353,8 @@ module.exports = async (req, res) => {
 
   const wantDebug = !!(req.query && req.query.debug);
   const diagnostics = [];
-  let result = await viaYoutubei(id, diagnostics);
+  let result = await viaAuthenticated(id, diagnostics);
+  if (!result) result = await viaYoutubei(id, diagnostics);
   if (!result) result = await viaPiped(id);
 
   if (!result) {
