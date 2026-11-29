@@ -8322,14 +8322,23 @@ function applyLoadToPlayer(e, t, a) {
           nt.playNativeAudio(e.videoId, (it && it.title) || "DuoCall music",
             (it && it.channel) || "DuoCall", Math.round(Math.max(0, Number(a) || 0) * 1000));
         } catch (err2) {}
-        // If resolution/playback fails on the device, show why so the user can
-        // report it. The iframe is no longer muted prematurely, so sound still
-        // comes from the WebView in that case.
-        setTimeout(function () {
+        // Teleparty-style fallback: their YouTube player is a WebView that is
+        // NEVER muted and is never paused on screen-off; PiP + foreground
+        // service keep it alive. Do the same when native audio fails — a muted
+        // iframe plus a dead MediaPlayer is exactly what caused "video chal rha
+        // hai, aavaz nahi aa rhi".
+        const ensureAudioFallback = function () {
           try {
             const n2 = dcNativeMusic();
             if (!n2 || !musicNativeArmed) return;
             if (n2.isNativeAudioPlaying && n2.isNativeAudioPlaying()) return;
+            // Native resolver/MediaPlayer failed — hand audio back to the
+            // YouTube iframe (the user tap already unlocked WebView audio).
+            try {
+              music.player && "function" == typeof music.player.unMute &&
+                music.player.unMute();
+            } catch (e) {}
+            tryUnmuteMusicPlayer();
             let d = document.getElementById("dc-native-status");
             if (!d) {
               d = document.createElement("div");
@@ -8339,9 +8348,13 @@ function applyLoadToPlayer(e, t, a) {
               document.body.appendChild(d);
             }
             d.textContent = "Native audio: " +
-              (n2.getNativeAudioState ? n2.getNativeAudioState() : "not playing");
+              (n2.getNativeAudioState ? n2.getNativeAudioState() : "not playing") +
+              " → iframe audio";
+            setTimeout(function () { try { d.remove(); } catch (e) {} }, 6000);
           } catch (err3) {}
-        }, 6000);
+        };
+        setTimeout(ensureAudioFallback, 6000);
+        setTimeout(ensureAudioFallback, 12000);
       }
     }
   } catch (err) {}
@@ -9787,6 +9800,10 @@ function handleMusicSync(e) {
     saveMusicState());
 }
 async function addMusicLinks(e) {
+  // Teleparty bhi Shorts ko reject karta hai (doUpdateVisitedHistory → toast +
+  // goBack). Hamein bhi short-form videos nahi chahiye.
+  if (/(?:youtube\.com\/shorts\/|youtu\.be\/shorts\/)/i.test(String(e || "")))
+    return void showToast("Shorts support nahi hai — normal YouTube video ka link bhejo");
   const t = extractYouTubeIds(e),
     d = extractDirectMediaUrls(e);
   if (!t.length && !d.length)
