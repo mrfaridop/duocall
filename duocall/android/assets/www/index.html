@@ -1216,6 +1216,7 @@
     <button data-tab="updates"><span class="wa-nav-pill"><i class="fa-regular fa-circle-dot"></i></span><br>Updates</button>
     <button data-tab="calls"><span class="wa-nav-pill"><i class="fa-solid fa-phone"></i></span><br>Calls</button>
     <button data-tab="settings"><span class="wa-nav-pill"><i class="fa-solid fa-gear"></i></span><br>Settings</button>
+    <button data-tab="youtube"><span class="wa-nav-pill"><i class="fa-brands fa-youtube"></i></span><br>YouTube</button>
   </nav>
 
   <!-- SETTINGS SCREEN (WhatsApp-style) -->
@@ -1317,7 +1318,7 @@
           <div class="mt-3 pt-3 border-t border-zinc-800">
             <span class="text-[10px] text-gray-500 uppercase">Call by number — apna number register karein</span>
             <div class="flex gap-2 mt-1">
-              <input type="tel" inputmode="tel" id="myNumberInput" class="flex-1 min-w-0 px-3 py-2 bg-[#111b21] border border-zinc-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500" placeholder="+91 98xxxxxx" autocomplete="off" spellcheck="false">
+              <input type="tel" inputmode="tel" id="myNumberInput" class="flex-1 min-w-0 px-3 py-2 bg-[#111b21] border border-zinc-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500" placeholder="10-digit number (+91 optional)" autocomplete="off" spellcheck="false">
               <button id="registerNumberBtn" type="button" class="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold shrink-0">Register</button>
             </div>
             <p id="numberRegStatus" class="text-[11px] text-gray-400 mt-1">Number register karne par friend aapko number se call kar sakta hai.</p>
@@ -1977,7 +1978,7 @@
 
   <!-- SCRIPT LOGIC -->
   <script src="permissions.js?v=1" defer></script>
-  <script src="app.js?v=162" defer></script>
+  <script src="app.js?v=165" defer></script>
   <script src="player-ui.js?v=1" defer></script>
   <script src="pip-mode.js?v=3" defer></script>
 </body>

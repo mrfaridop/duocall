@@ -17,6 +17,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
+import android.view.Surface;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +48,7 @@ public class MusicService extends Service {
     private final ExecutorService resolver = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private MediaPlayer player;
+    private volatile Surface attachedSurface;
     private MediaSession mediaSession;
     private PowerManager.WakeLock wakeLock;
     private AudioManager audioManager;
@@ -94,6 +96,33 @@ public class MusicService extends Service {
     private static String safe(String s) {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    /** DuoCall's own player activity attaches its SurfaceView here. */
+    public static void attachSurface(final Surface surface) {
+        final MusicService s = sInstance;
+        if (s == null || surface == null) return;
+        s.main.post(new Runnable() {
+            @Override public void run() {
+                s.attachedSurface = surface;
+                if (s.player != null) {
+                    try { s.player.setSurface(surface); } catch (Throwable ignored) {}
+                }
+            }
+        });
+    }
+
+    public static void detachSurface(final Surface surface) {
+        final MusicService s = sInstance;
+        if (s == null) return;
+        s.main.post(new Runnable() {
+            @Override public void run() {
+                if (s.attachedSurface == surface) s.attachedSurface = null;
+                if (s.player != null) {
+                    try { s.player.setSurface(null); } catch (Throwable ignored) {}
+                }
+            }
+        });
     }
 
     @Override
@@ -159,7 +188,9 @@ public class MusicService extends Service {
         resolver.execute(new Runnable() {
             @Override
             public void run() {
-                final String url = YouTubeResolver.resolve(videoId);
+                // Teleparty-style: resolve a muxed stream first so DuoCall's own
+                // SurfaceView player shows the picture, not just audio.
+                final String url = YouTubeResolver.resolveVideo(videoId);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -180,6 +211,12 @@ public class MusicService extends Service {
             releasePlayer();
             requestFocus();
             player = new MediaPlayer();
+            if (attachedSurface != null) {
+                try { player.setSurface(attachedSurface); } catch (Throwable ignored) {}
+            }
+            try {
+                player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+            } catch (Throwable ignored) {}
             player.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
             try {
                 player.setAudioStreamType(AudioManager.STREAM_MUSIC);

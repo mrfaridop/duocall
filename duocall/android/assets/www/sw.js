@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v212-teleparty-webview-audio';
+const CACHE_NAME = 'duocall-v213-teleparty-own-player';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const CORE_ASSETS = [
   './app.js?v=158',
   './app.js?v=161',
   './app.js?v=162',
+  './app.js?v=163',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',

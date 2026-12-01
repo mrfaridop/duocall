@@ -1908,6 +1908,16 @@ public class MainActivity extends Activity {
                         i.putExtra("artist", artist);
                         i.putExtra("start_ms", Math.max(0, startMs));
                         startService(i);
+                        // Teleparty-style: open OUR player, not YouTube's app /
+                        // iframe player. Audio+video are rendered from the direct
+                        // stream on this activity's SurfaceView; closing it keeps
+                        // the foreground service playing on the lock screen.
+                        Intent p = new Intent(MainActivity.this, MusicPlayerActivity.class);
+                        p.putExtra("video_id", videoId);
+                        p.putExtra("title", title);
+                        p.putExtra("start_ms", Math.max(0, startMs));
+                        p.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        startActivity(p);
                     } catch (Throwable ignored) {}
                 }
             });
@@ -2452,6 +2462,21 @@ public class MainActivity extends Activity {
                         startActivity(i);
                     } catch (Throwable ignored) {
                     }
+                }
+            });
+        }
+
+        /** YouTube website APK ke andar hi kholta hai (WebView se), YouTube app mein nahi. */
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(MainActivity.this, YouTubeWebViewActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Throwable ignored) {}
                 }
             });
         }
