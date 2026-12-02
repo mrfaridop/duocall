@@ -187,13 +187,22 @@ fi
 
 echo "==> javac"
 find "$OUT/src" -name "*.java" > "$OUT/sources.txt"
+LIBS_DIR="$PROJ/libs"
+LIB_JARS=()
+if [ -d "$LIBS_DIR" ]; then
+  while IFS= read -r j; do LIB_JARS+=("$j"); done < <(find "$LIBS_DIR" -maxdepth 1 -name '*.jar' | sort)
+fi
+CP="$AJAR"
+if [ ${#LIB_JARS[@]} -gt 0 ]; then
+  CP="$AJAR:$(IFS=:; echo "${LIB_JARS[*]}")"
+fi
 "$JDK/javac" -source 11 -target 11 -encoding UTF-8 -Xlint:-options \
-  -classpath "$AJAR" -d "$OUT/classes" @"$OUT/sources.txt"
+  -classpath "$CP" -d "$OUT/classes" @"$OUT/sources.txt"
 
 echo "==> d8"
 find "$OUT/classes" -name "*.class" > "$OUT/classfiles.txt"
 "${D8_CMD[@]}" --min-api 24 --lib "$AJAR" --output "$OUT" \
-  @"$OUT/classfiles.txt"
+  @"$OUT/classfiles.txt" "${LIB_JARS[@]}"
 
 echo "==> pack classes.dex (all dex files)"
 cd "$OUT"

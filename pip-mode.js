@@ -77,11 +77,24 @@
   }
 
   window.DuoCallPip = function (on) {
+    var isOn = !!on;
     try {
-      if (on) enterPip();
+      if (isOn) enterPip();
       else exitPip();
     } catch (e) {
       // Never let a layout hiccup break the native callback.
     }
+    // Let app.js know so it can resume music that PiP/DOM visibility paused.
+    try {
+      var ev;
+      try {
+        ev = new CustomEvent("duocall-pip", { detail: { on: isOn } });
+      } catch (e2) {
+        ev = document.createEvent("Event");
+        ev.initEvent("duocall-pip", false, false);
+        ev.dcPipOn = isOn;
+      }
+      window.dispatchEvent(ev);
+    } catch (e) {}
   };
 })();

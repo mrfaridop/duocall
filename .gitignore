@@ -28,3 +28,4 @@ android/DuoCall.apk
 android/DuoCall.apk.idsig
 # APK is served by the site (/DuoCall.apk) and by the release
 !/DuoCall.apk
+.vercel

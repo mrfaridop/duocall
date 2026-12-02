@@ -1,11 +1,14 @@
-const CACHE_NAME = 'duocall-v207-simple-bg';
+const CACHE_NAME = 'duocall-v213-teleparty-own-player';
 const CORE_ASSETS = [
   './',
   './index.html',
   './tailwind.css',
   './avatar-default.jpg',
   './app.js',
-  './app.js?v=157',
+  './app.js?v=158',
+  './app.js?v=161',
+  './app.js?v=162',
+  './app.js?v=163',
   './permissions.js?v=1',
   './camera-extras.js?v=2',
   './player-ui.js?v=1',

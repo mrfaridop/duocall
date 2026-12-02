@@ -4,7 +4,11 @@
 // JSON body also contains the original number as entered.
 
 function normalize(raw) {
-  return String(raw == null ? "" : raw).replace(/\D/g, "").slice(-15);
+  const d = String(raw == null ? "" : raw).replace(/\D/g, "");
+  // Canonical 10-digit key: +91 / 91 prefix optional, stripped on both register
+  // and lookup so direct 10-digit numbers match.
+  if (d.length === 12 && d.startsWith("91")) return d.slice(2);
+  return d.slice(-10);
 }
 function json(res, code, body) {
   res.statusCode = code;

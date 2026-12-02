@@ -4140,16 +4140,15 @@ function notifyNativeCallState(e) {
 function notifyNativeMusicState(e) {
   try {
     const t = window.DuoCallNative;
+    // Teleparty-style: the native player is the audio engine. Keep it in sync
+    // with the web play/pause state; iframe stays muted.
+    if (t && musicNativeArmed && "function" == typeof t.pauseNativeAudio &&
+        "function" == typeof t.resumeNativeAudio) {
+      if (e && music.playing) t.resumeNativeAudio();
+      else t.pauseNativeAudio();
+    }
     t && "function" == typeof t.setMusicActive && t.setMusicActive(!!e);
     t && "function" == typeof t.setRendererPriority && t.setRendererPriority(!!e);
-    if ("function" == typeof t.musicWebViewExecuteJS) {
-      if (e) {
-        t.musicWebViewAutoPlay();
-      } else {
-        t.musicWebViewExecuteJS(
-          "(function(){try{var v=document.querySelector('video');if(v&&!v.paused)v.pause();return '1';}}catch(e){return '0';}})()");
-      }
-    }
   } catch (e) {}
   try {
     updateMusicAmbientUI();
@@ -5533,9 +5532,15 @@ function refreshNumberUI() {
     }
   } catch (e) {}
 }
+// Number normalize: direct 10-digit number works; +91 / 91 prefix optional.
+function normalizeNumber(raw) {
+  const d = String(raw == null ? "" : raw).replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("91")) return d.slice(2);
+  return d.slice(-10);
+}
 async function registerMyNumber() {
-  const num = (myNumberInput && myNumberInput.value || "").trim();
-  if (num.replace(/\D/g, "").length < 8) {
+  const num = normalizeNumber(myNumberInput && myNumberInput.value || "");
+  if (num.length < 8) {
     if (numberRegStatus) numberRegStatus.innerText = "Galat number — 8+ digits daalein.";
     return;
   }
@@ -5561,8 +5566,8 @@ async function registerMyNumber() {
   }
 }
 async function callByNumber() {
-  const num = (dialNumberInput && dialNumberInput.value || "").trim();
-  if (num.replace(/\D/g, "").length < 8) {
+  const num = normalizeNumber(dialNumberInput && dialNumberInput.value || "");
+  if (num.length < 8) {
     showToast("Friend ka number daalein");
     return;
   }
@@ -6039,6 +6044,14 @@ function switchWaTab(tab) {
     // Settings opens as a full sheet; keep nav visible underneath.
     nav && nav.classList.remove("hidden");
     if (more) { more.classList.remove("hidden"); more.style.display = "flex"; }
+  } else if (tab === "youtube") {
+    // Open full YouTube in the system browser / app (not the APK player).
+    try {
+      const nt = window.DuoCallNative;
+      if (nt && "function" == typeof nt.openExternal) nt.openExternal("https://www.youtube.com");
+    } catch (e) {}
+    // Keep nav visible; do not switch to a tab view.
+    if (nav) nav.classList.remove("hidden");
   }
   if (tab !== "settings" && more) { more.style.display = "none"; more.classList.add("hidden"); }
   if (chatModal) { chatUnread = 0; updateChatBadge(); }
@@ -7885,6 +7898,14 @@ function showMusicUnmuteBubble() {
 function hideMusicUnmuteBubble() {
   musicUnmuteBubble && musicUnmuteBubble.classList.add("hidden");
 }
+let musicNativeArmed = false;
+function dcNativeMusic() {
+  try {
+    const n = window.DuoCallNative;
+    if (n && "function" == typeof n.playNativeAudio) return n;
+  } catch (e) {}
+  return null;
+}
 function tryUnmuteMusicPlayer() {
   const t = currentMusicItem();
   if (isDirectMusicItem(t) && music.directEl) {
@@ -7898,18 +7919,22 @@ function tryUnmuteMusicPlayer() {
     return;
   }
   if (!music.playerReady || !music.player) return;
-  // Rave-style: when ExoPlayer is already outputting audio, keep the YouTube
-  // iframe muted. Two simultaneous streams fight over audio focus, and the
-  // iframe pauses on screen-off — which used to cut the native audio too.
+  // Teleparty-style: DuoCall's own native player owns the audio. The YouTube
+  // iframe stays muted as a synced visual player; unmuting it would double the
+  // sound and fight over audio focus.
   try {
     const nt = window.DuoCallNative;
-    if (nt && "function" == typeof nt.isNativeAudioPlaying && nt.isNativeAudioPlaying()) {
-      "function" == typeof music.player.mute && music.player.mute();
+    // While native playback is armed, keep the iframe muted even during stream
+    // resolution. The fallback timer clears musicNativeArmed before unmuting.
+    if (nt && musicNativeArmed) {
+      try { "function" == typeof music.player.mute && music.player.mute(); } catch (t) {}
       music.mutedBlocked = !1;
       hideMusicUnmuteBubble();
+      const dbg = document.getElementById("dc-native-status");
+      if (dbg) dbg.remove();
       return;
     }
-  } catch (e) {}
+  } catch (t) {}
   let e = !1;
   try {
     ("function" == typeof music.player.unMute && music.player.unMute(),
@@ -8268,40 +8293,58 @@ function applyLoadToPlayer(e, t, a) {
   const i = { videoId: e.videoId, startSeconds: Math.max(0, Number(a) || 0) };
   try {
     if (t) {
-      try {
-        "function" == typeof music.player.mute && music.player.mute();
-      } catch (e) {}
-      (music.player.loadVideoById(i),
-        setTimeout(() => {
-          try {
-            tryUnmuteMusicPlayer();
-          } catch (e) {}
-        }, 600));
+      // Teleparty-style: YouTube iframe is muted and only mirrors the picture.
+      // DuoCall's OWN native player (SurfaceView + MediaPlayer service) owns
+      // the audio, so screen lock / background never cut it off.
+      try { "function" == typeof music.player.mute && music.player.mute(); } catch (e2) {}
+      music.player.loadVideoById(i);
+      setTimeout(() => {
+        try {
+          tryUnmuteMusicPlayer();
+        } catch (e) {}
+      }, 600);
     } else music.player.cueVideoById(i);
     music.currentLoadedId = musicItemKey(e);
   } catch (e) {}
   t && (hideMusicTapPrompt(), verifyMusicStarted());
-  try {
-    const nt = window.DuoCallNative;
-    if (nt && "function" == typeof nt.loadMusicUrlAutoPlay && e && e.videoId) {
-      const autop = t ? 1 : 0;
-      nt.loadMusicUrlAutoPlay(
-        "https://www.youtube.com/embed/" + e.videoId +
-        "?autoplay=" + autop +
-        "&mute=1" +
-        "&playsinline=1" +
-        "&modestbranding=1" +
-        "&disablekb=1" +
-        "&fs=0" +
-        "&rel=0" +
-        "&iv_load_policy=3" +
-        "&enablejsapi=1" +
-        "&origin=" + encodeURIComponent(location.origin));
-      if ("function" == typeof nt.setMusicUserAgentDesktop) {
-        nt.setMusicUserAgentDesktop(true);
+  if (t) {
+    try {
+      const nt = window.DuoCallNative;
+      if (nt && "function" == typeof nt.playNativeAudio && e && e.videoId) {
+        const it = currentMusicItem();
+        musicNativeArmed = !0;
+        try {
+          nt.playNativeAudio(e.videoId, (it && it.title) || "DuoCall music",
+            (it && it.channel) || "DuoCall",
+            Math.round(Math.max(0, Number(a) || 0) * 1000));
+        } catch (err) {}
+        const ensureNativeAudio = function () {
+          try {
+            const n2 = dcNativeMusic();
+            if (!musicNativeArmed) return;
+            if (n2 && "function" == typeof n2.isNativeAudioPlaying &&
+                n2.isNativeAudioPlaying())
+              return;
+            // Resolver/MediaPlayer failed — hand audio back to the iframe.
+            musicNativeArmed = !1;
+            tryUnmuteMusicPlayer();
+            let d = document.getElementById("dc-native-status");
+            if (!d) {
+              d = document.createElement("div");
+              d.id = "dc-native-status";
+              d.style.cssText =
+                "position:fixed;left:8px;bottom:8px;z-index:99999;background:rgba(0,0,0,.85);color:#0f0;font:12px monospace;padding:6px 8px;border-radius:6px;max-width:90vw";
+              document.body.appendChild(d);
+            }
+            d.textContent = "Native player failed → YouTube audio";
+            setTimeout(function () { try { d.remove(); } catch (e) {} }, 4000);
+          } catch (err2) {}
+        };
+        setTimeout(ensureNativeAudio, 7000);
+        setTimeout(ensureNativeAudio, 14000);
       }
-    }
-  } catch (err) {}
+    } catch (err) {}
+  }
 }
 function loadVideoForItem(e, t) {
   if (!e) return;
@@ -8427,9 +8470,8 @@ function resumeMusicIfNeeded() {
     }
     try {
       const nt = window.DuoCallNative;
-      if (nt && "function" == typeof nt.musicWebViewAutoPlay) {
-        nt.musicWebViewAutoPlay();
-      }
+      if (nt && musicNativeArmed && "function" == typeof nt.resumeNativeAudio)
+        nt.resumeNativeAudio();
     } catch (err) {}
     if (music.playerReady && music.player) {
       const t = music.player.getPlayerState();
@@ -8692,6 +8734,10 @@ function maybeSeekMusicPlayer(e) {
     } catch (e) {}
 }
 function seekMusicPlayer(e) {
+  const nt = dcNativeMusic();
+  if (nt && musicNativeArmed && "function" == typeof nt.seekNativeAudio) {
+    try { nt.seekNativeAudio(Math.round(Math.max(0, Number(e) || 0) * 1000)); } catch (e2) {}
+  }
   const t = currentMusicItem();
   if (isDirectMusicItem(t) && music.directEl)
     try {
@@ -8990,6 +9036,10 @@ function seekMusicTo(e) {
     updateMusicProgress(a, musicMediaDuration()));
 }
 function applyMusicVolumeToPlayer() {
+  const nt = dcNativeMusic();
+  if (nt && musicNativeArmed && "function" == typeof nt.setNativeMusicVolume) {
+    try { nt.setNativeMusicVolume(Number(music.volume) || 0, !!music.muted); } catch (e) {}
+  }
   if (music.directEl)
     try {
       ((music.directEl.volume = music.muted
@@ -9736,6 +9786,10 @@ function handleMusicSync(e) {
     saveMusicState());
 }
 async function addMusicLinks(e) {
+  // Teleparty bhi Shorts ko reject karta hai (doUpdateVisitedHistory → toast +
+  // goBack). Hamein bhi short-form videos nahi chahiye.
+  if (/(?:youtube\.com\/shorts\/|youtu\.be\/shorts\/)/i.test(String(e || "")))
+    return void showToast("Shorts support nahi hai — normal YouTube video ka link bhejo");
   const t = extractYouTubeIds(e),
     d = extractDirectMediaUrls(e);
   if (!t.length && !d.length)
@@ -9948,6 +10002,11 @@ function clearMusicQueue() {
     showToast("Queue clear"));
 }
 function stopMusicPlayback(e) {
+  const ntStop = dcNativeMusic();
+  if (ntStop && "function" == typeof ntStop.stopNativeAudio) {
+    musicNativeArmed = !1;
+    try { ntStop.stopNativeAudio(); } catch (e2) {}
+  }
   const t = currentMusicTime();
   if (
     ((music.playing = !1),

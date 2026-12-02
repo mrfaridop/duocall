@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DuoCall TV Diagnostic</title>
+<style>
+  body { background:#0b141a; color:#e9edef; font-family:monospace; padding:24px; font-size:20px; }
+  h1 { color:#00a884; }
+  .row { margin:10px 0; padding:12px; background:#1f2c34; border-radius:8px; }
+  .k { color:#8696a0; }
+  .v { color:#fff; font-weight:bold; }
+  .yes { color:#00a884; }
+  .no { color:#ff6b6b; }
+  .big { font-size:28px; padding:20px; }
+</style>
+</head>
+<body>
+<h1>📺 DuoCall TV Diagnostic</h1>
+<div id="out">Loading...</div>
+
+<script>
+(function () {
+  var ua = navigator.userAgent || "";
+  var tv = /SmartTV|Tizen|WebOS|Web0S|NetCast|BRAVIA|AFT|Android TV|Google TV|HbbTV|Opera TV|Roku|Xbox|PlayStation|CrKey|\bTV\b/i.test(ua);
+  var pointerNone = !!(window.matchMedia && window.matchMedia("(pointer: none)").matches);
+  var pointerCoarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  var width = Math.max(window.innerWidth || 0, document.documentElement.clientWidth || 0);
+  var wouldTrigger = tv || pointerNone || width >= 900;
+
+  var rows = [
+    ["User Agent", ua],
+    ["innerWidth", window.innerWidth],
+    ["clientWidth", document.documentElement.clientWidth],
+    ["computed width (max)", width],
+    ["TV UA regex match", tv ? "YES ✅" : "NO ❌"],
+    ["(pointer: none)", pointerNone ? "YES ✅" : "NO ❌"],
+    ["(pointer: coarse)", pointerCoarse ? "YES" : "NO"],
+    ["devicePixelRatio", window.devicePixelRatio],
+    ["screen.width × height", screen.width + " × " + screen.height],
+    ["orientation", (window.matchMedia && window.matchMedia("(orientation: landscape)").matches) ? "landscape" : "portrait"],
+    ["--- SHOULD tv-mode TRIGGER? ---", wouldTrigger ? "YES ✅ (code would apply it)" : "NO ❌ (this is the bug)"]
+  ];
+
+  var html = "";
+  rows.forEach(function (r) {
+    var cls = String(r[1]).indexOf("YES") !== -1 ? "yes" : (String(r[1]).indexOf("NO") !== -1 ? "no" : "");
+    html += '<div class="row"><span class="k">' + r[0] + ':</span> <span class="v ' + cls + '">' + r[1] + '</span></div>';
+  });
+  html += '<div class="row big">RESULT: ' + (wouldTrigger
+      ? 'tv-mode would be ON — layout should be TV-style'
+      : 'tv-mode stays OFF — you get mobile layout (BUG)') + '</div>';
+  document.getElementById("out").innerHTML = html;
+})();
+</script>
+</body>
+</html>

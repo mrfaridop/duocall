@@ -1556,6 +1556,27 @@ public class MainActivity extends Activity {
             });
         }
 
+        /* Teleparty-style: the YouTube WebView produces the audio itself.
+         * Keep audio focus + a partial wake lock while it plays so the sound
+         * survives screen-off; no native MediaPlayer is started. */
+        @JavascriptInterface
+        public void keepMusicAwake(final boolean active) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (active) {
+                            requestAudioFocus();
+                            acquireMusicWakeLock();
+                        } else {
+                            releaseAudioFocus();
+                            releaseMusicWakeLock();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
         @JavascriptInterface
         public void setMusicMeta(final String title, final String artist, final String artworkUrl) {
             // No-op: ExoPlayer removed, metadata handled by WebView/iframe only.
@@ -1866,6 +1887,124 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void musicWebViewReleaseWakeLock() {
             releaseMusicWakeLock();
+        }
+
+        /* ---- Native direct-audio playback ----
+         * Resolves a YouTube audio stream on the device and plays it with a
+         * foreground MediaPlayer, so audio survives screen-off / background.
+         * The YouTube iframe stays muted as a visual player only. */
+        @JavascriptInterface
+        public void playNativeAudio(final String videoId, final String title,
+                                    final String artist, final int startMs) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        acquireMusicWakeLock();
+                        Intent i = new Intent(MainActivity.this, MusicService.class);
+                        i.putExtra("action", MusicService.ACTION_PLAY);
+                        i.putExtra("video_id", videoId);
+                        i.putExtra("title", title);
+                        i.putExtra("artist", artist);
+                        i.putExtra("start_ms", Math.max(0, startMs));
+                        startService(i);
+                        // Teleparty-style: open OUR player, not YouTube's app /
+                        // iframe player. Audio+video are rendered from the direct
+                        // stream on this activity's SurfaceView; closing it keeps
+                        // the foreground service playing on the lock screen.
+                        Intent p = new Intent(MainActivity.this, MusicPlayerActivity.class);
+                        p.putExtra("video_id", videoId);
+                        p.putExtra("title", title);
+                        p.putExtra("start_ms", Math.max(0, startMs));
+                        p.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        startActivity(p);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pauseNativeAudio() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(MainActivity.this, MusicService.class);
+                        i.putExtra("action", MusicService.ACTION_PAUSE);
+                        startService(i);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void resumeNativeAudio() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        acquireMusicWakeLock();
+                        Intent i = new Intent(MainActivity.this, MusicService.class);
+                        i.putExtra("action", MusicService.ACTION_RESUME);
+                        startService(i);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopNativeAudio() {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(MainActivity.this, MusicService.class);
+                        i.putExtra("action", MusicService.ACTION_STOP);
+                        startService(i);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void seekNativeAudio(final int positionMs) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(MainActivity.this, MusicService.class);
+                        i.putExtra("action", MusicService.ACTION_SEEK);
+                        i.putExtra("position_ms", Math.max(0, positionMs));
+                        startService(i);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setNativeMusicVolume(final int vol, final boolean isMuted) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(MainActivity.this, MusicService.class);
+                        i.putExtra("action", MusicService.ACTION_VOLUME);
+                        i.putExtra("volume", vol);
+                        i.putExtra("muted", isMuted);
+                        startService(i);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean isNativeAudioPlaying() {
+            return MusicService.isPlaying();
+        }
+
+        @JavascriptInterface
+        public String getNativeAudioState() {
+            return MusicService.getStateJson();
         }
 
         @JavascriptInterface
@@ -2323,6 +2462,21 @@ public class MainActivity extends Activity {
                         startActivity(i);
                     } catch (Throwable ignored) {
                     }
+                }
+            });
+        }
+
+        /** YouTube website APK ke andar hi kholta hai (WebView se), YouTube app mein nahi. */
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(MainActivity.this, YouTubeWebViewActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Throwable ignored) {}
                 }
             });
         }

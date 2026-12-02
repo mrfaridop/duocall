@@ -3,7 +3,9 @@
 // Reads the plain pathname (digits) written by /api/register.
 
 function normalize(raw) {
-  return String(raw == null ? "" : raw).replace(/\D/g, "").slice(-15);
+  const d = String(raw == null ? "" : raw).replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("91")) return d.slice(2);
+  return d.slice(-10);
 }
 function json(res, code, body) {
   res.statusCode = code;
