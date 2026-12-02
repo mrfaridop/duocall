@@ -11,16 +11,16 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Resolves a YouTube video ID into a direct googlevideo stream URL.
+ * Resolves a YouTube video ID into direct googlevideo stream URLs.
  *
  * Runs on the device (phone IP), not on Vercel: YouTube flags Vercel/datacenter
  * IPs with LOGIN_REQUIRED ("not a bot"), while a mobile IP gets a normal player
  * response. Uses the public youtubei/v1/player endpoint with Android/iOS/TV
  * clients — no API key beyond YouTube's own public web key, no login, no cookies.
  *
- * resolveVideo() prefers a progressive (muxed audio+video) format so DuoCall's
- * own native player can show the picture. resolve() keeps the audio-only path
- * for compatibility / fallback.
+ * ExoPlayer (Media3) can merge a separate adaptive video track and audio track,
+ * so resolveStreams() returns both when available. That is why DuoCall's own
+ * player can now play videos that only expose DASH-style adaptive formats.
  */
 public final class YouTubeResolver {
 
@@ -28,21 +28,68 @@ public final class YouTubeResolver {
     private static final String PLAYER_URL =
             "https://www.youtube.com/youtubei/v1/player?key=" + API_KEY + "&prettyPrint=false";
 
+    public static final String UA_ANDROID =
+            "com.google.android.youtube/20.10.38 (Linux; U; Android 13) gzip";
+
     private YouTubeResolver() {}
+
+    /** Resolved stream URLs + metadata for one video. */
+    public static final class Streams {
+        /** Muxed progressive URL (video+audio in one file), if YouTube offered one. */
+        public String muxedUrl;
+        /** Adaptive video-only URL (H.264 preferred), if available. */
+        public String videoUrl;
+        /** Adaptive audio-only URL (AAC preferred), if available. */
+        public String audioUrl;
+        public String title;
+        public String author;
+        /** Human-readable reason when playback is blocked. */
+        public String error;
+
+        public boolean playable() {
+            // A video-only stream would play silently, so only count it as
+            // playable when there is sound (muxed, merged pair, or audio-only).
+            return (muxedUrl != null && !muxedUrl.isEmpty())
+                    || (videoUrl != null && !videoUrl.isEmpty()
+                        && audioUrl != null && !audioUrl.isEmpty())
+                    || (audioUrl != null && !audioUrl.isEmpty());
+        }
+
+        public boolean hasAdaptivePair() {
+            return videoUrl != null && !videoUrl.isEmpty()
+                    && audioUrl != null && !audioUrl.isEmpty();
+        }
+    }
 
     /** Audio-only direct URL (itag 140 AAC → 251 Opus → best audio). */
     public static String resolve(String videoId) {
-        return resolve(videoId, false);
+        Streams s = resolveStreams(videoId);
+        if (s == null) return null;
+        if (s.audioUrl != null && !s.audioUrl.isEmpty()) return s.audioUrl;
+        return s.muxedUrl;
     }
 
     /** Progressive muxed video+audio URL, falling back to audio-only. */
     public static String resolveVideo(String videoId) {
-        if (videoId == null || videoId.length() != 11) return null;
+        Streams s = resolveStreams(videoId);
+        if (s == null) return null;
+        if (s.muxedUrl != null && !s.muxedUrl.isEmpty()) return s.muxedUrl;
+        if (s.videoUrl != null && !s.videoUrl.isEmpty()) return s.videoUrl;
+        return s.audioUrl;
+    }
+
+    /** Full stream description for ExoPlayer. Never returns null. */
+    public static Streams resolveStreams(String videoId) {
+        Streams none = new Streams();
+        if (videoId == null || videoId.length() != 11) {
+            none.error = "Invalid video id";
+            return none;
+        }
 
         // Try multiple clients — YouTube serves different formats per client.
-        String url = tryClient(videoId, "ANDROID", "20.10.38", 35, null,
-                "com.google.android.youtube/20.10.38 (Linux; U; Android 13) gzip", 3, true);
-        if (url != null) return url;
+        Streams s = tryClient(videoId, "ANDROID", "20.10.38", 35, null,
+                UA_ANDROID, 3);
+        if (s != null && s.playable()) return s;
 
         JSONObject iosExtra = new JSONObject();
         try {
@@ -51,9 +98,9 @@ public final class YouTubeResolver {
             iosExtra.put("osName", "iPhone");
             iosExtra.put("osVersion", "18.3.1.22D72");
         } catch (Throwable ignored) {}
-        url = tryClient(videoId, "IOS", "20.10.4", 0, iosExtra,
-                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)", 5, true);
-        if (url != null) return url;
+        Streams ios = tryClient(videoId, "IOS", "20.10.4", 0, iosExtra,
+                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)", 5);
+        if (ios != null && ios.playable()) return ios;
 
         // TV client sometimes serves progressive formats when mobile doesn't.
         JSONObject tvExtra = new JSONObject();
@@ -61,33 +108,20 @@ public final class YouTubeResolver {
             tvExtra.put("clientName", "TVHTML5");
             tvExtra.put("clientVersion", "7.20251113");
         } catch (Throwable ignored) {}
-        url = tryClient(videoId, "TVHTML5", "7.20251113", 0, tvExtra,
-                "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", 97, true);
-        if (url != null) return url;
+        Streams tv = tryClient(videoId, "TVHTML5", "7.20251113", 0, tvExtra,
+                "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", 97);
+        if (tv != null && tv.playable()) return tv;
 
-        // Last resort: audio-only so at least sound works.
-        return resolve(videoId, false);
+        // Prefer a specific client error over a generic one.
+        if (tv != null && tv.error != null) return tv;
+        if (ios != null && ios.error != null) return ios;
+        if (s != null) return s;
+        none.error = "No playable stream";
+        return none;
     }
 
-    private static String resolve(String videoId, boolean preferVideo) {
-        String url = tryClient(videoId, "ANDROID", "20.10.38", 35, null,
-                "com.google.android.youtube/20.10.38 (Linux; U; Android 13) gzip", 3, preferVideo);
-        if (url != null) return url;
-
-        JSONObject iosExtra = new JSONObject();
-        try {
-            iosExtra.put("deviceMake", "Apple");
-            iosExtra.put("deviceModel", "iPhone16,2");
-            iosExtra.put("osName", "iPhone");
-            iosExtra.put("osVersion", "18.3.1.22D72");
-        } catch (Throwable ignored) {}
-        return tryClient(videoId, "IOS", "20.10.4", 0, iosExtra,
-                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)", 5, preferVideo);
-    }
-
-    private static String tryClient(String videoId, String name, String version,
-                                    int sdk, JSONObject extra, String ua, int clientId,
-                                    boolean preferVideo) {
+    private static Streams tryClient(String videoId, String name, String version,
+                                     int sdk, JSONObject extra, String ua, int clientId) {
         HttpURLConnection conn = null;
         try {
             JSONObject client = new JSONObject();
@@ -131,19 +165,54 @@ public final class YouTubeResolver {
             String response = readAll(conn.getInputStream());
             JSONObject root = new JSONObject(response);
 
+            Streams out = new Streams();
+
+            JSONObject details = root.optJSONObject("videoDetails");
+            if (details != null) {
+                out.title = details.optString("title", null);
+                out.author = details.optString("author", null);
+            }
+
             JSONObject status = root.optJSONObject("playabilityStatus");
-            if (status == null || !"OK".equals(status.optString("status"))) return null;
+            String state = status == null ? "" : status.optString("status");
+            if (!"OK".equals(state)) {
+                String reason = status == null ? null : status.optString("reason", null);
+                out.error = reason == null || reason.isEmpty()
+                        ? ("Blocked: " + state) : reason;
+                return out;
+            }
 
             JSONObject streaming = root.optJSONObject("streamingData");
-            if (streaming == null) return null;
+            if (streaming == null) {
+                out.error = "No streaming data";
+                return out;
+            }
 
             JSONArray formats = streaming.optJSONArray("formats");
             JSONArray adaptive = streaming.optJSONArray("adaptiveFormats");
-            JSONObject chosen = preferVideo ? pickProgressive(formats) : pickAudio(formats);
-            if (chosen == null) chosen = preferVideo ? pickProgressive(adaptive) : pickAudio(adaptive);
-            if (chosen == null) return null;
-            String streamUrl = chosen.optString("url", "");
-            return streamUrl.isEmpty() ? null : streamUrl;
+
+            JSONObject muxed = pickMuxed(formats);
+            if (muxed != null) out.muxedUrl = muxed.optString("url", null);
+
+            JSONObject video = pickVideo(adaptive);
+            if (video != null) out.videoUrl = video.optString("url", null);
+
+            JSONObject audio = pickAudio(adaptive);
+            if (audio == null) audio = pickAudio(formats);
+            if (audio != null) out.audioUrl = audio.optString("url", null);
+
+            // Some clients put only muxed formats in "formats", others only in
+            // "adaptiveFormats". Fall back to both arrays.
+            if (out.muxedUrl == null || out.muxedUrl.isEmpty()) {
+                JSONObject m2 = pickMuxed(adaptive);
+                if (m2 != null) out.muxedUrl = m2.optString("url", null);
+            }
+            if (out.videoUrl == null || out.videoUrl.isEmpty()) {
+                JSONObject v2 = pickVideo(formats);
+                if (v2 != null) out.videoUrl = v2.optString("url", null);
+            }
+
+            return out;
         } catch (Throwable t) {
             return null;
         } finally {
@@ -183,7 +252,7 @@ public final class YouTubeResolver {
 
     /** Prefer itag 22 (720p) → 18 (360p) → 37 (1080p) muxed formats.
      *  Fallback: any video format whose mimeType contains mp4a (has audio codec). */
-    private static JSONObject pickProgressive(JSONArray formats) {
+    private static JSONObject pickMuxed(JSONArray formats) {
         if (formats == null) return null;
         int[] preferredItags = {22, 18, 37};
         for (int itag : preferredItags) {
@@ -199,7 +268,6 @@ public final class YouTubeResolver {
                 } catch (Throwable ignored) {}
             }
         }
-        // Fallback: any video muxed with audio codec
         for (int i = 0; i < formats.length(); i++) {
             try {
                 JSONObject f = formats.getJSONObject(i);
@@ -211,6 +279,55 @@ public final class YouTubeResolver {
             } catch (Throwable ignored) {}
         }
         return null;
+    }
+
+    /**
+     * Best adaptive video-only format for ExoPlayer.
+     * Prefers H.264 (avc1) for hardware decoder compatibility, then highest
+     * resolution up to 1080p, then bitrate.
+     */
+    private static JSONObject pickVideo(JSONArray formats) {
+        if (formats == null) return null;
+        JSONObject best = null;
+        int bestScore = -1;
+        for (int i = 0; i < formats.length(); i++) {
+            try {
+                JSONObject f = formats.getJSONObject(i);
+                String url = f.optString("url", "");
+                String mime = f.optString("mimeType", "");
+                if (url.isEmpty() || !mime.startsWith("video/")) continue;
+                // Skip muxed formats; those are handled by pickMuxed().
+                if (mime.contains("mp4a")) continue;
+                int height = f.optInt("height", 0);
+                if (height <= 0) {
+                    // derive from qualityLabel like "720p"
+                    String q = f.optString("qualityLabel", "");
+                    height = parseHeight(q);
+                }
+                if (height <= 0) height = 360;
+                if (height > 1080) height = 1080;
+                boolean h264 = mime.contains("avc1");
+                long bitrate = f.optLong("bitrate", 0);
+                // H.264 gets a big bonus; resolution dominates within a codec.
+                int score = height * 1000 + (h264 ? 500000 : 0)
+                        + (int) Math.min(999, bitrate / 100000);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = f;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return best;
+    }
+
+    private static int parseHeight(String label) {
+        if (label == null) return 0;
+        try {
+            java.util.regex.Matcher m =
+                    java.util.regex.Pattern.compile("(\\d{3,4})p").matcher(label);
+            if (m.find()) return Integer.parseInt(m.group(1));
+        } catch (Throwable ignored) {}
+        return 0;
     }
 
     private static String readAll(InputStream in) throws Exception {

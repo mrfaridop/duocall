@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
 public class YouTubeWebViewActivity extends Activity {
 
     private static final Pattern VIDEO_ID_PATTERN = Pattern.compile(
-            "(?:v=|youtu\\.be/|embed/|v/)([A-Za-z0-9_-]{11})");
+            "(?:v=|youtu\\.be/|embed/|v/|shorts/|live/)([A-Za-z0-9_-]{11})");
+
+    private WebView webView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -35,7 +37,7 @@ public class YouTubeWebViewActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
 
-        WebView webView = new WebView(this);
+        webView = new WebView(this);
         android.webkit.WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
@@ -43,8 +45,17 @@ public class YouTubeWebViewActivity extends Activity {
         ws.setUseWideViewPort(true);
         ws.setBuiltInZoomControls(true);
         ws.setDisplayZoomControls(false);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        try {
+            // Keep YouTube sessions/consent between launches.
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            if (android.os.Build.VERSION.SDK_INT >= 21) {
+                cm.setAcceptThirdPartyCookies(webView, true);
+            }
+        } catch (Throwable ignored) {}
         webView.setWebViewClient(new YouTubeWebViewClient());
-        webView.loadUrl("https://www.youtube.com");
+        webView.loadUrl("https://www.youtube.com/?hl=en&gl=US");
 
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -71,13 +82,27 @@ public class YouTubeWebViewActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
-        WebView wv = null;
+    protected void onPause() {
+        super.onPause();
+        // Stop YouTube previews / inline audio while DuoCall's own player is on
+        // top, otherwise two audio sources play at the same time.
         try {
-            wv = (WebView) ((FrameLayout) findViewById(android.R.id.content)).getChildAt(0);
+            if (webView != null) webView.onPause();
         } catch (Throwable ignored) {}
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        try {
+            if (webView != null) webView.onResume();
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
             return;
         }
         super.onBackPressed();
@@ -94,10 +119,30 @@ public class YouTubeWebViewActivity extends Activity {
             if (url == null) return false;
             String videoId = extractVideoId(url);
             if (videoId != null) {
+                // Shorts are not supported (user wants normal videos only).
+                if (url.contains("/shorts/")) {
+                    Toast.makeText(YouTubeWebViewActivity.this,
+                            "Shorts support nahi hai — normal video chuno",
+                            Toast.LENGTH_SHORT).show();
+                    return true;
+                }
                 openInDuoCallPlayer(videoId, url);
                 return true; // WebView mein na khole
             }
             return false;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            // Dismiss YouTube's cookie/consent dialog so the feed is usable.
+            try {
+                view.evaluateJavascript(
+                        "(function(){try{var bs=document.querySelectorAll('button');" +
+                        "for(var i=0;i<bs.length;i++){var t=(bs[i].innerText||'').toLowerCase();" +
+                        "if(t.indexOf('accept all')>=0||t.indexOf('reject all')>=0){" +
+                        "bs[i].click();break;}}}catch(e){}})();", null);
+            } catch (Throwable ignored) {}
         }
     }
 
