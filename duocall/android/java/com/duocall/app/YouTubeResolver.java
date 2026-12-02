@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
  *
  * Runs on the device (phone IP), not on Vercel: YouTube flags Vercel/datacenter
  * IPs with LOGIN_REQUIRED ("not a bot"), while a mobile IP gets a normal player
- * response. Uses the public youtubei/v1/player endpoint with Android/iOS
+ * response. Uses the public youtubei/v1/player endpoint with Android/iOS/TV
  * clients — no API key beyond YouTube's own public web key, no login, no cookies.
  *
  * resolveVideo() prefers a progressive (muxed audio+video) format so DuoCall's
@@ -35,15 +35,41 @@ public final class YouTubeResolver {
         return resolve(videoId, false);
     }
 
-    /** Progressive muxed video+audio URL (itag 18), falling back to audio-only. */
+    /** Progressive muxed video+audio URL, falling back to audio-only. */
     public static String resolveVideo(String videoId) {
-        String muxed = resolve(videoId, true);
-        return muxed != null ? muxed : resolve(videoId, false);
+        if (videoId == null || videoId.length() != 11) return null;
+
+        // Try multiple clients — YouTube serves different formats per client.
+        String url = tryClient(videoId, "ANDROID", "20.10.38", 35, null,
+                "com.google.android.youtube/20.10.38 (Linux; U; Android 13) gzip", 3, true);
+        if (url != null) return url;
+
+        JSONObject iosExtra = new JSONObject();
+        try {
+            iosExtra.put("deviceMake", "Apple");
+            iosExtra.put("deviceModel", "iPhone16,2");
+            iosExtra.put("osName", "iPhone");
+            iosExtra.put("osVersion", "18.3.1.22D72");
+        } catch (Throwable ignored) {}
+        url = tryClient(videoId, "IOS", "20.10.4", 0, iosExtra,
+                "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X;)", 5, true);
+        if (url != null) return url;
+
+        // TV client sometimes serves progressive formats when mobile doesn't.
+        JSONObject tvExtra = new JSONObject();
+        try {
+            tvExtra.put("clientName", "TVHTML5");
+            tvExtra.put("clientVersion", "7.20251113");
+        } catch (Throwable ignored) {}
+        url = tryClient(videoId, "TVHTML5", "7.20251113", 0, tvExtra,
+                "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", 97, true);
+        if (url != null) return url;
+
+        // Last resort: audio-only so at least sound works.
+        return resolve(videoId, false);
     }
 
     private static String resolve(String videoId, boolean preferVideo) {
-        if (videoId == null || videoId.length() != 11) return null;
-
         String url = tryClient(videoId, "ANDROID", "20.10.38", 35, null,
                 "com.google.android.youtube/20.10.38 (Linux; U; Android 13) gzip", 3, preferVideo);
         if (url != null) return url;
@@ -89,8 +115,8 @@ public final class YouTubeResolver {
             conn = (HttpURLConnection) new URL(PLAYER_URL).openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(12000);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("User-Agent", ua);
             conn.setRequestProperty("X-Youtube-Client-Name", String.valueOf(clientId));
@@ -155,24 +181,36 @@ public final class YouTubeResolver {
         return best != null && bestBitrate > 0 ? best : null;
     }
 
-    /** Prefer itag 18 (360p muxed H.264 + AAC) so the native player shows video too. */
+    /** Prefer itag 22 (720p) → 18 (360p) → 37 (1080p) muxed formats.
+     *  Fallback: any video format whose mimeType contains mp4a (has audio codec). */
     private static JSONObject pickProgressive(JSONArray formats) {
         if (formats == null) return null;
-        JSONObject muxed = null;
+        int[] preferredItags = {22, 18, 37};
+        for (int itag : preferredItags) {
+            for (int i = 0; i < formats.length(); i++) {
+                try {
+                    JSONObject f = formats.getJSONObject(i);
+                    String url = f.optString("url", "");
+                    String mime = f.optString("mimeType", "");
+                    int fItag = f.optInt("itag", 0);
+                    if (!url.isEmpty() && fItag == itag && mime.startsWith("video/")) {
+                        return f;
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        // Fallback: any video muxed with audio codec
         for (int i = 0; i < formats.length(); i++) {
             try {
                 JSONObject f = formats.getJSONObject(i);
                 String url = f.optString("url", "");
                 String mime = f.optString("mimeType", "");
-                if (url.isEmpty() || !mime.startsWith("video/")) continue;
-                int itag = f.optInt("itag", 0);
-                if (itag == 18 || mime.contains("mp4a")) {
-                    muxed = f;
-                    break;
+                if (!url.isEmpty() && mime.startsWith("video/") && mime.contains("mp4a")) {
+                    return f;
                 }
             } catch (Throwable ignored) {}
         }
-        return muxed;
+        return null;
     }
 
     private static String readAll(InputStream in) throws Exception {

@@ -61,6 +61,7 @@ public class MusicService extends Service {
     private volatile int volume = 100;
     private volatile boolean muted = false;
     private final AtomicBoolean focusGranted = new AtomicBoolean(false);
+    private volatile String lastError = null;
 
     public static boolean isPlaying() {
         MusicService s = sInstance;
@@ -71,6 +72,12 @@ public class MusicService extends Service {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** Last MediaPlayer error string, or null if none. Readable from UI activity. */
+    public static String getLastError() {
+        MusicService s = sInstance;
+        return s != null ? s.lastError : null;
     }
 
     public static String getStateJson() {
@@ -90,7 +97,9 @@ public class MusicService extends Service {
         return "{\"playing\":" + playing
                 + ",\"time\":" + (position / 1000.0)
                 + ",\"duration\":" + (duration / 1000.0)
-                + ",\"status\":\"" + safe(s == null ? "Idle" : s.status) + "\"}";
+                + ",\"status\":\"" + safe(s == null ? "Idle" : s.status) + "\""
+                + (s != null && s.lastError != null ? ",\"error\":\"" + safe(s.lastError) + "\"" : "")
+                + "}";
     }
 
     private static String safe(String s) {
@@ -208,6 +217,7 @@ public class MusicService extends Service {
 
     private void playUrl(final String url) {
         try {
+            lastError = null;
             releasePlayer();
             requestFocus();
             player = new MediaPlayer();
@@ -245,6 +255,7 @@ public class MusicService extends Service {
             player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override
                 public boolean onError(MediaPlayer mp, int what, int extra) {
+                    lastError = "MediaPlayer error what=" + what + " extra=" + extra;
                     status = "Stream error — retry";
                     updatePlaybackState(PlaybackState.STATE_ERROR);
                     refreshNotification();
