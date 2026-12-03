@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -55,6 +56,7 @@ public class YouTubeWebViewActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         webView.setWebViewClient(new YouTubeWebViewClient());
+        webView.addJavascriptInterface(new YouTubeJsInterface(), "DuoCall");
         webView.loadUrl("https://www.youtube.com/?hl=en&gl=US");
 
         root.addView(webView, new FrameLayout.LayoutParams(
@@ -143,6 +145,33 @@ public class YouTubeWebViewActivity extends Activity {
                         "if(t.indexOf('accept all')>=0||t.indexOf('reject all')>=0){" +
                         "bs[i].click();break;}}}catch(e){}})();", null);
             } catch (Throwable ignored) {}
+            // YouTube video card clicks ko capture karke native player mein bhejo.
+            try {
+                view.evaluateJavascript(
+                        "(function(){try{" +
+                        "var links=document.querySelectorAll('a[href*=\"/watch?v=\"], a[href*=\"/shorts/\"]');" +
+                        "links.forEach(function(a){" +
+                        "a.removeAttribute('onclick');" +
+                        "a.addEventListener('click',function(e){" +
+                        "e.preventDefault();" +
+                        "var m=a.href.match(/(?:v=|\\/shorts\\/)([A-Za-z0-9_-]{11})/);" +
+                        "if(m){DuoCall.onVideoClick(m[1]);}" +
+                        "},true);" +
+                        "});" +
+                        "}catch(e){}})();", null);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** YouTube WebView se video ID receive karke native player kholta hai. */
+    class YouTubeJsInterface {
+        @JavascriptInterface
+        public void onVideoClick(final String videoId) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                @Override public void run() {
+                    openInDuoCallPlayer(videoId, null);
+                }
+            });
         }
     }
 
