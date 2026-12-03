@@ -8,9 +8,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
+import android.media.AudioFocusRequest;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import org.json.JSONObject;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -120,21 +122,17 @@ public class MusicService extends Service {
 
     public static String getStateJson() {
         MusicService s = sInstance;
-        boolean playing = s != null && s.playingFlag;
-        long position = s != null ? s.positionMs : 0;
-        long duration = s != null ? s.durationMs : 0;
-        String status = s == null ? "Idle" : s.status;
-        return "{\"playing\":" + playing
-                + ",\"time\":" + (position / 1000.0)
-                + ",\"duration\":" + (duration / 1000.0)
-                + ",\"status\":\"" + safe(status) + "\""
-                + (s != null && s.lastError != null ? ",\"error\":\"" + safe(s.lastError) + "\"" : "")
-                + "}";
-    }
-
-    private static String safe(String s) {
-        if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+        try {
+            JSONObject o = new JSONObject();
+            o.put("playing", s != null && s.playingFlag);
+            o.put("time", s != null ? (s.positionMs / 1000.0) : 0);
+            o.put("duration", s != null ? (s.durationMs / 1000.0) : 0);
+            o.put("status", s == null ? "Idle" : s.status);
+            if (s != null && s.lastError != null) o.put("error", s.lastError);
+            return o.toString();
+        } catch (Throwable ignored) {
+            return "{\"playing\":false,\"time\":0,\"duration\":0,\"status\":\"Idle\"}";
+        }
     }
 
     /** DuoCall's own player activity attaches its SurfaceView here. */
@@ -156,9 +154,14 @@ public class MusicService extends Service {
         if (s == null) return;
         s.main.post(new Runnable() {
             @Override public void run() {
-                if (s.attachedSurface == surface) s.attachedSurface = null;
-                if (s.player != null) {
-                    try { s.player.setVideoSurface(null); } catch (Throwable ignored) {}
+                // Only clear the player's video surface if this is the surface
+                // currently attached — otherwise a different surface (e.g. after
+                // Activity recreate / PiP / rotation) would be wrongly detached.
+                if (s.attachedSurface == surface) {
+                    s.attachedSurface = null;
+                    if (s.player != null) {
+                        try { s.player.setVideoSurface(null); } catch (Throwable ignored) {}
+                    }
                 }
             }
         });
@@ -385,9 +388,11 @@ public class MusicService extends Service {
                     playingFlag = false;
                     status = "Finished";
                     updatePlaybackState(PlaybackState.STATE_STOPPED);
+                    releaseWakeLockIfIdle();
                     break;
                 case Player.STATE_IDLE:
                     if (lastError == null) status = "Idle";
+                    releaseWakeLockIfIdle();
                     break;
             }
             refreshNotification();
@@ -597,9 +602,23 @@ public class MusicService extends Service {
     private void requestFocus() {
         if (audioManager == null || focusGranted.get()) return;
         try {
-            int r = audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN);
-            if (r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusGranted.set(true);
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.media.AudioAttributes frameworkAttrs =
+                        new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                                .build();
+                AudioFocusRequest afr = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(frameworkAttrs)
+                        .setWillPauseWhenDucked(true)
+                        .build();
+                int r = audioManager.requestAudioFocus(afr);
+                if (r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusGranted.set(true);
+            } else {
+                int r = audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN);
+                if (r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusGranted.set(true);
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -617,6 +636,15 @@ public class MusicService extends Service {
             if (pm != null && (wakeLock == null || !wakeLock.isHeld())) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DuoCallMusicWakeLock");
                 wakeLock.acquire();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseWakeLockIfIdle() {
+        try {
+            boolean playing = player != null && player.isPlaying();
+            if (!playing && wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
             }
         } catch (Throwable ignored) {}
     }
