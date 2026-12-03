@@ -231,30 +231,33 @@ public class MusicService extends Service {
     }
 
     private void play(final String id, final String directUrl) {
-        if (id != null && !id.isEmpty()) {
-            // Ignore a duplicate ACTION_PLAY for the same video that is already
-            // resolving or playing (web sync + activity both used to start it).
-            boolean same = id.equals(videoId);
-            boolean inFlight = player != null || id.equals(resolvingId);
-            if (directUrl == null && same && inFlight && lastError == null
-                    && !"Stopped".equals(status) && !"Finished".equals(status)) {
-                if (player != null && !player.isPlaying()) resume();
-                return;
-            }
-            videoId = id;
+        if (directUrl != null && !directUrl.isEmpty()) {
+            streams = null;
+            sourceKind = 1;
+            videoId = id != null ? id : "";
+            retryCount = 0;
+            resolveAttempt = 0;
+            retrying = false;
+            playSource(singleSource(directUrl));
+            return;
         }
+
+        if (id == null || id.isEmpty()) return;
+
+        // Ignore a duplicate ACTION_PLAY for the same video that is already
+        // resolving or playing (web sync + activity both used to start it).
+        boolean same = id.equals(videoId);
+        boolean inFlight = player != null || id.equals(resolvingId);
+        if (same && inFlight && lastError == null
+                && !"Stopped".equals(status) && !"Finished".equals(status)) {
+            if (player != null && !player.isPlaying()) resume();
+            return;
+        }
+        videoId = id;
 
         retryCount = 0;
         resolveAttempt = 0;
         retrying = false;
-
-        if (directUrl != null && !directUrl.isEmpty()) {
-            streams = null;
-            sourceKind = 1;
-            playSource(singleSource(directUrl));
-            return;
-        }
-        if (id == null || id.isEmpty()) return;
 
         resolveAndPlay(0);
     }
@@ -455,6 +458,14 @@ public class MusicService extends Service {
             }
             // Muxed file failed: keep at least the audio running.
             if (sourceKind == 1 && s.audioUrl != null && !s.audioUrl.isEmpty()) {
+                sourceKind = 2;
+                status = "Trying audio...";
+                playSource(singleSource(s.audioUrl));
+                return;
+            }
+            // Merged adaptive failed and no muxed file: try audio-only from the
+            // same client before spending a retry on the next client.
+            if (sourceKind == 0 && s.audioUrl != null && !s.audioUrl.isEmpty()) {
                 sourceKind = 2;
                 status = "Trying audio...";
                 playSource(singleSource(s.audioUrl));

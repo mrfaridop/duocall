@@ -295,7 +295,9 @@ public final class YouTubeResolver {
 
             return out;
         } catch (Throwable t) {
-            return null;
+            Streams bad = new Streams();
+            bad.error = "Resolver exception: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+            return bad;
         } finally {
             if (conn != null) {
                 try { conn.disconnect(); } catch (Throwable ignored) {}
@@ -412,11 +414,14 @@ public final class YouTubeResolver {
     }
 
     private static String readAll(InputStream in) throws Exception {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-        in.close();
-        return out.toString("UTF-8");
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } finally {
+            try { in.close(); } catch (Throwable ignored) {}
+        }
     }
 }
