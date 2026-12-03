@@ -37,6 +37,10 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
     private TextView statusView;
     private TextView timeView;
     private SeekBar seekBar;
+    private FrameLayout videoBox;
+    private LinearLayout bottomPanel;
+    private boolean isFullscreen = false;
+    private int normalVideoH = 0;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String videoId = "";
@@ -71,42 +75,58 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
     }
 
     private void buildUi() {
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        // YouTube-like layout: video at top (16:9), controls/info below.
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF0F0F0F);
+
+        // Video container — 16:9 aspect ratio, width fills screen.
+        videoBox = new FrameLayout(this);
+        videoBox.setBackgroundColor(Color.BLACK);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        normalVideoH = (int) (screenW * 9f / 16f);
+        LinearLayout.LayoutParams videoLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, normalVideoH);
+        root.addView(videoBox, videoLp);
 
         surfaceView = new SurfaceView(this);
-        root.addView(surfaceView, new FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams svLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+                FrameLayout.LayoutParams.MATCH_PARENT);
+        svLp.gravity = Gravity.CENTER;
+        videoBox.addView(surfaceView, svLp);
         surfaceView.getHolder().addCallback(this);
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.VERTICAL);
-        top.setBackgroundColor(0x99000000);
-        top.setPadding(20, 14, 20, 10);
+        // Tap video to toggle play/pause
+        View.OnClickListener tap = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                send(MusicService.isPlaying() ? MusicService.ACTION_PAUSE : MusicService.ACTION_RESUME);
+                ui.postDelayed(new Runnable() {
+                    @Override public void run() { updatePlayPauseLabel(); }
+                }, 350);
+            }
+        };
+        videoBox.setOnClickListener(tap);
+        surfaceView.setOnClickListener(tap);
+
+        // Bottom info + controls section
+        bottomPanel = new LinearLayout(this);
+        LinearLayout bottom = bottomPanel;
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setBackgroundColor(0xFF0F0F0F);
+        bottom.setPadding(16, 12, 16, 16);
 
         titleView = new TextView(this);
         titleView.setText(videoTitle.isEmpty() ? "DuoCall Player" : videoTitle);
         titleView.setTextColor(Color.WHITE);
         titleView.setTextSize(16f);
+        titleView.setMaxLines(2);
 
         statusView = new TextView(this);
         statusView.setText("Preparing…");
-        statusView.setTextColor(0xFFB0BEC5);
+        statusView.setTextColor(0xFFAAAAAA);
         statusView.setTextSize(12f);
-
-        top.addView(titleView);
-        top.addView(statusView);
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        tlp.gravity = Gravity.TOP;
-        root.addView(top, tlp);
-
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setBackgroundColor(0xCC000000);
-        bottom.setPadding(18, 8, 18, 18);
+        statusView.setPadding(0, 4, 0, 8);
 
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
@@ -122,9 +142,10 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
 
         timeView = new TextView(this);
         timeView.setText("00:00 / 00:00");
-        timeView.setTextColor(Color.WHITE);
-        timeView.setTextSize(11f);
+        timeView.setTextColor(0xFFCCCCCC);
+        timeView.setTextSize(12f);
         timeView.setGravity(Gravity.END);
+        timeView.setPadding(0, 0, 0, 10);
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
@@ -133,7 +154,7 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
         Button prev = button("⏮");
         playPause = button("⏸");
         Button next = button("⏭");
-        Button retry = button("⟳");
+        Button fullscreen = button("⛶");
         Button pip = button("PiP");
         Button close = button("✕");
 
@@ -151,8 +172,8 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
         next.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { MainActivity.handleMusicActionFromNotification("next"); }
         });
-        retry.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startPlayback(); }
+        fullscreen.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleFullscreen(); }
         });
         pip.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { enterPip(); }
@@ -168,19 +189,19 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
         controls.addView(prev);
         controls.addView(playPause);
         controls.addView(next);
-        controls.addView(retry);
+        controls.addView(fullscreen);
         controls.addView(pip);
         controls.addView(close);
 
+        bottom.addView(titleView);
+        bottom.addView(statusView);
         bottom.addView(seekBar);
         bottom.addView(timeView);
         bottom.addView(controls);
 
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        blp.gravity = Gravity.BOTTOM;
-        root.addView(bottom, blp);
+        root.addView(bottom, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
         updatePlayPauseLabel();
@@ -318,6 +339,82 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
                 b.setSeamlessResizeEnabled(true);
             }
             enterPictureInPictureMode(b.build());
+        } catch (Throwable ignored) {}
+    }
+
+    /** YouTube-style fullscreen: video fills the screen in landscape. */
+    private void toggleFullscreen() {
+        isFullscreen = !isFullscreen;
+        applyFullscreenLayout();
+    }
+
+    private void applyFullscreenLayout() {
+        if (videoBox == null || bottomPanel == null) return;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) videoBox.getLayoutParams();
+        if (isFullscreen) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            bottomPanel.setVisibility(View.GONE);
+            lp.height = LinearLayout.LayoutParams.MATCH_PARENT;
+            hideSystemUi();
+        } else {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            bottomPanel.setVisibility(View.VISIBLE);
+            normalVideoH = (int) (getResources().getDisplayMetrics().widthPixels * 9f / 16f);
+            lp.height = normalVideoH;
+            showSystemUi();
+        }
+        videoBox.setLayoutParams(lp);
+    }
+
+    private void hideSystemUi() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController c = getWindow().getInsetsController();
+                if (c != null) {
+                    c.hide(android.view.WindowInsets.Type.statusBars()
+                            | android.view.WindowInsets.Type.navigationBars());
+                    c.setSystemBarsBehavior(
+                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void showSystemUi() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController c = getWindow().getInsetsController();
+                if (c != null) {
+                    c.show(android.view.WindowInsets.Type.statusBars()
+                            | android.view.WindowInsets.Type.navigationBars());
+                }
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (videoBox == null) return;
+        try {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) videoBox.getLayoutParams();
+            if (isFullscreen) {
+                lp.height = LinearLayout.LayoutParams.MATCH_PARENT;
+            } else {
+                normalVideoH = (int) (getResources().getDisplayMetrics().widthPixels * 9f / 16f);
+                lp.height = normalVideoH;
+            }
+            videoBox.setLayoutParams(lp);
         } catch (Throwable ignored) {}
     }
 

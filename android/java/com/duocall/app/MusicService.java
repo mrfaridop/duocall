@@ -262,6 +262,9 @@ public class MusicService extends Service {
             if (player != null && !player.isPlaying()) resume();
             return;
         }
+        // Different video (or no player): release the current player first so
+        // two streams never play at the same time.
+        releasePlayer();
         videoId = id;
 
         retryCount = 0;

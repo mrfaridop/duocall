@@ -9,6 +9,7 @@ import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.os.Message;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.Toast;
@@ -57,6 +58,13 @@ public class YouTubeWebViewActivity extends Activity {
         } catch (Throwable ignored) {}
         webView.setWebViewClient(new YouTubeWebViewClient());
         webView.addJavascriptInterface(new YouTubeJsInterface(), "DuoCall");
+        // YouTube ke pop-up / new-window requests ko block karo taaki YouTube app na khule.
+        webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                return false;
+            }
+        });
         webView.loadUrl("https://www.youtube.com/?hl=en&gl=US");
 
         root.addView(webView, new FrameLayout.LayoutParams(
@@ -118,6 +126,17 @@ public class YouTubeWebViewActivity extends Activity {
     private class YouTubeWebViewClient extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            return handleNavigation(url);
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+            String url = (request != null && request.getUrl() != null)
+                    ? request.getUrl().toString() : null;
+            return handleNavigation(url);
+        }
+
+        private boolean handleNavigation(String url) {
             if (url == null) return false;
             String videoId = extractVideoId(url);
             if (videoId != null) {
@@ -130,6 +149,15 @@ public class YouTubeWebViewActivity extends Activity {
                 }
                 openInDuoCallPlayer(videoId, url);
                 return true; // WebView mein na khole
+            }
+            // Block app deep links (youtube://, vnd.youtube:, intent://, market://)
+            // so the installed YouTube app never opens. Allow normal web URLs.
+            String lower = url.toLowerCase();
+            if (lower.startsWith("intent:") || lower.startsWith("youtube:")
+                    || lower.startsWith("vnd.youtube:") || lower.startsWith("market:")
+                    || lower.startsWith("app:") || lower.startsWith("fb:")
+                    || lower.startsWith("whatsapp:")) {
+                return true;
             }
             return false;
         }
@@ -146,18 +174,26 @@ public class YouTubeWebViewActivity extends Activity {
                         "bs[i].click();break;}}}catch(e){}})();", null);
             } catch (Throwable ignored) {}
             // YouTube video card clicks ko capture karke native player mein bhejo.
+            // Event delegation + one-time guard (SPA par onPageFinished baar-baar
+            // chalta hai, duplicate listeners se double play ho sakta tha).
             try {
                 view.evaluateJavascript(
                         "(function(){try{" +
-                        "var links=document.querySelectorAll('a[href*=\"/watch?v=\"], a[href*=\"/shorts/\"]');" +
-                        "links.forEach(function(a){" +
-                        "a.removeAttribute('onclick');" +
-                        "a.addEventListener('click',function(e){" +
-                        "e.preventDefault();" +
-                        "var m=a.href.match(/(?:v=|\\/shorts\\/)([A-Za-z0-9_-]{11})/);" +
-                        "if(m){DuoCall.onVideoClick(m[1]);}" +
+                        "if(window.__duocallClickHook){return;}" +
+                        "window.__duocallClickHook=true;" +
+                        "function findLink(el){" +
+                        "while(el&&el!==document){" +
+                        "if(el.tagName==='A'&&el.href){return el;}" +
+                        "el=el.parentNode;}" +
+                        "return null;}" +
+                        "document.addEventListener('click',function(e){" +
+                        "var a=findLink(e.target);" +
+                        "if(!a){return;}" +
+                        "var m=(a.href||'').match(/(?:v=|\\\\/shorts\\\\/|youtu\\\\.be\\\\/)([A-Za-z0-9_-]{11})/);" +
+                        "if(m){e.preventDefault();e.stopPropagation();" +
+                        "if(window.DuoCall&&DuoCall.onVideoClick){DuoCall.onVideoClick(m[1]);}" +
+                        "}" +
                         "},true);" +
-                        "});" +
                         "}catch(e){}})();", null);
             } catch (Throwable ignored) {}
         }
