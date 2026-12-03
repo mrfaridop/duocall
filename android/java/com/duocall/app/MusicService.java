@@ -273,6 +273,15 @@ public class MusicService extends Service {
         resolvingId = id;
         status = attempt == 0 ? "Resolving stream..." : "Retrying stream...";
         refreshNotification();
+        // Guard: if the resolver executor was terminated (e.g. during onDestroy),
+        // don't crash — just report the error instead of RejectedExecutionException.
+        if (resolver.isShutdown()) {
+            lastError = "Service shutting down";
+            status = "Service shutting down";
+            updatePlaybackState(PlaybackState.STATE_ERROR);
+            refreshNotification();
+            return;
+        }
         resolver.execute(new Runnable() {
             @Override
             public void run() {
