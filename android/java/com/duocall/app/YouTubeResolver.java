@@ -41,7 +41,7 @@ public final class YouTubeResolver {
     public static final String UA_IOS_PRODUCER =
             "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 
-    private static final int CLIENT_COUNT = 4;
+    private static final int CLIENT_COUNT = 5;
 
     private YouTubeResolver() {}
 
@@ -149,6 +149,8 @@ public final class YouTubeResolver {
                     return withSource(tryIos(videoId), "IOS");
                 case 3:
                     return withSource(tryTv(videoId), "TVHTML5");
+                case 4:
+                    return withSource(tryAndroidVr(videoId), "ANDROID_VR");
                 default:
                     return null;
             }
@@ -194,6 +196,25 @@ public final class YouTubeResolver {
         } catch (Throwable ignored) {}
         return tryClient(videoId, "TVHTML5", "7.20251113", 0, extra,
                 "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", 97);
+    }
+
+    /**
+     * Last-resort client. The VR/Oculus client often still hands out plain
+     * googlevideo URLs (no SABR / no PO token) for videos that the phone
+     * clients refuse with 403. Tried only after IOS_PRODUCER/ANDROID/IOS/TV.
+     */
+    private static Streams tryAndroidVr(String videoId) {
+        JSONObject extra = new JSONObject();
+        try {
+            extra.put("deviceMake", "Oculus");
+            extra.put("deviceModel", "Quest 3");
+            extra.put("osName", "Android");
+            extra.put("osVersion", "12L");
+            extra.put("androidSdkVersion", 32);
+        } catch (Throwable ignored) {}
+        return tryClient(videoId, "ANDROID_VR", "1.62.27", 32, extra,
+                "com.google.android.apps.youtube.vr.oculus/1.62.27 "
+                        + "(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip", 28);
     }
 
     private static Streams tryClient(String videoId, String name, String version,

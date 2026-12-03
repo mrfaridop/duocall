@@ -12,6 +12,12 @@ import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -20,6 +26,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 /**
  * DuoCall's OWN video player — ExoPlayer (Media3) + SurfaceView.
@@ -51,6 +58,18 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
     private boolean errorReported = false;
     private long openedAt = 0;
 
+    // ---- Hybrid web-player fallback ----
+    // When native InnerTube/ExoPlayer cannot play a video (BotGuard / 403), the
+    // real YouTube web player is shown here. It runs inside a Chromium WebView,
+    // so YouTube's own BotGuard runs and the video plays exactly like it does
+    // in Chrome — no PoToken code needed on our side.
+    private WebView fallbackWebView;
+    private boolean fallbackActive = false;
+    private double fbTime = 0;
+    private double fbDuration = 0;
+    private boolean fbPaused = true;
+    private boolean fbMuted = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -65,7 +84,7 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
         // All launchers start MusicService before opening this activity. Guard
         // for the rare case where the activity is opened directly.
         if (!MusicService.isPlaying() && !"Resolving stream...".equals(MusicService.getStatus())
-                && MusicService.getLastError() == null
+                && MusicService.getLastError() == null && !MusicService.hasExhausted()
                 && ("Idle".equals(MusicService.getStatus()) || "Stopped".equals(MusicService.getStatus()))) {
             startPlayback();
         }
@@ -100,6 +119,7 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
         // Tap video to toggle play/pause
         View.OnClickListener tap = new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (fallbackActive) { toggleWebPlayback(); return; }
                 send(MusicService.isPlaying() ? MusicService.ACTION_PAUSE : MusicService.ACTION_RESUME);
                 ui.postDelayed(new Runnable() {
                     @Override public void run() { updatePlayPauseLabel(); }
@@ -135,8 +155,10 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
             @Override public void onStartTrackingTouch(SeekBar sb) { userSeeking = true; }
             @Override public void onStopTrackingTouch(SeekBar sb) {
                 userSeeking = false;
-                long dur = readDurationMs();
-                if (dur > 0) seekTo((int) (dur * sb.getProgress() / 1000.0));
+                long dur = fallbackActive ? (long) (fbDuration * 1000.0) : readDurationMs();
+                if (dur <= 0) return;
+                int target = (int) (dur * sb.getProgress() / 1000.0);
+                if (fallbackActive) seekWeb(target); else seekTo(target);
             }
         });
 
@@ -163,6 +185,7 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
         });
         playPause.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (fallbackActive) { toggleWebPlayback(); return; }
                 send(MusicService.isPlaying() ? MusicService.ACTION_PAUSE : MusicService.ACTION_RESUME);
                 ui.postDelayed(new Runnable() {
                     @Override public void run() { updatePlayPauseLabel(); }
@@ -241,6 +264,32 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             try {
+                // Native path gave up (all clients + variants failed): show the
+                // real YouTube web player once. Its Chromium engine solves the
+                // BotGuard/PoToken challenge that native InnerTube cannot.
+                if (!fallbackActive && MusicService.hasExhausted()
+                        && videoId.equals(MusicService.getVideoId())) {
+                    showWebFallback();
+                }
+
+                if (fallbackActive) {
+                    if (statusView != null) {
+                        statusView.setText(fbPaused
+                                ? "YouTube web player • ▶ dabao / video par tap"
+                                : "YouTube web player • playing");
+                        statusView.setTextColor(0xFFB0BEC5);
+                    }
+                    if (titleView != null && !videoTitle.isEmpty()) titleView.setText(videoTitle);
+                    if (!userSeeking && seekBar != null && fbDuration > 0) {
+                        int progress = (int) (fbTime / fbDuration * 1000.0);
+                        seekBar.setProgress(Math.max(0, Math.min(1000, progress)));
+                    }
+                    if (timeView != null) timeView.setText(fmt(fbTime) + " / " + fmt(fbDuration));
+                    updatePlayPauseLabel();
+                    ui.postDelayed(this, 700);
+                    return;
+                }
+
                 JSONObject st = new JSONObject(MusicService.getStateJson());
                 boolean playing = st.optBoolean("playing");
                 double time = st.optDouble("time", 0);
@@ -273,24 +322,196 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
                     timeView.setText(fmt(time) + " / " + fmt(dur));
                 }
 
-                boolean fatal = err != null
-                        || "Stream blocked — retry".equals(status)
-                        || "Playback error".equals(status)
-                        || ("Play failed".equals(status));
+                // Only report a real dead end, not a transient retry.
+                boolean fatal = "Play failed".equals(status);
                 if (fatal && !errorReported) {
                     errorReported = true;
-                    String msg = err != null ? err : status;
                     Toast.makeText(MusicPlayerActivity.this,
-                            "Video nahi chali: " + msg, Toast.LENGTH_LONG).show();
+                            "Video nahi chali: " + (err != null ? err : status),
+                            Toast.LENGTH_LONG).show();
                 }
 
-                // Keep polling while the player is open.
                 ui.postDelayed(this, 500);
             } catch (Throwable t) {
                 ui.postDelayed(this, 1000);
             }
         }
     };
+
+    /* ---- Hybrid web-player fallback -------------------------------------
+     * Loads the actual YouTube page in a Chromium WebView inside the video box.
+     * This is what makes "some videos" work: YouTube's real player runs
+     * BotGuard and mints its own PoToken, so the stream plays even when every
+     * native InnerTube client returned HTTP 403. Normal videos never reach
+     * this path — they stay on the native ExoPlayer. */
+    private void showWebFallback() {
+        if (fallbackActive || videoId == null || videoId.isEmpty()) return;
+        fallbackActive = true;
+        // One player at a time: kill the native service + its notification.
+        try { MusicService.stopForFallback(); } catch (Throwable ignored) {}
+        try { if (surfaceView != null) surfaceView.setVisibility(View.GONE); } catch (Throwable ignored) {}
+
+        try {
+            WebView w = new WebView(this);
+            WebSettings ws = w.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setDatabaseEnabled(true);
+            ws.setMediaPlaybackRequiresUserGesture(false);
+            ws.setUseWideViewPort(true);
+            ws.setLoadWithOverviewMode(true);
+            ws.setAllowFileAccess(false);
+            ws.setAllowContentAccess(true);
+            ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+            try { ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); } catch (Throwable ignored) {}
+            // Real Chrome UA: YouTube blocks WebView ("wv") user agents.
+            ws.setUserAgentString("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+            try {
+                CookieManager cm = CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                cm.setAcceptThirdPartyCookies(w, true);
+            } catch (Throwable ignored) {}
+            w.setFocusable(false);
+            w.setFocusableInTouchMode(false);
+            w.setWebChromeClient(new WebChromeClient());
+            w.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    injectWebPlayer(view);
+                }
+            });
+
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT);
+            lp.gravity = Gravity.CENTER;
+            videoBox.addView(w, lp);
+            fallbackWebView = w;
+
+            if (statusView != null) statusView.setText("Web player load ho raha hai…");
+            w.loadUrl("https://www.youtube.com/embed/" + videoId
+                    + "?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1");
+            ui.post(webProbe);
+
+            // Embed-disabled videos: after 9s with no media, try the full watch
+            // page (same engine, but the regular player).
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!fallbackActive || fallbackWebView == null) return;
+                    if (fbDuration <= 0 && fbTime <= 0) {
+                        try {
+                            fallbackWebView.loadUrl("https://m.youtube.com/watch?v=" + videoId);
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            }, 9000);
+        } catch (Throwable t) {
+            if (statusView != null) statusView.setText("Web player fail: " + t.getMessage());
+        }
+    }
+
+    /** Force YouTube's <video> element to start unmuted, and hide page chrome. */
+    private void injectWebPlayer(WebView view) {
+        try {
+            view.evaluateJavascript(
+                    "(function(){try{" +
+                    "window.__duocallStart=function(){try{var v=document.querySelector('video');" +
+                    "if(v){v.muted=false;v.volume=1;var p=v.play();if(p&&p.catch){p.catch(function(){});}}}" +
+                    "catch(e){}};" +
+                    "window.__duocallStart();" +
+                    "setTimeout(window.__duocallStart,700);" +
+                    "setTimeout(window.__duocallStart,1800);" +
+                    "setTimeout(window.__duocallStart,3500);" +
+                    "try{var st=document.getElementById('duocall-hide');" +
+                    "if(!st){st=document.createElement('style');st.id='duocall-hide';" +
+                    "st.textContent='#masthead-container,ytm-header,#header,.ytp-pause-overlay{display:none!important}';" +
+                    "document.head.appendChild(st);}}catch(e){}" +
+                    "return 'ok';}catch(e){return '0';}})()", null);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Poll the web player's <video> so the seek bar / time / button stay live. */
+    private final Runnable webProbe = new Runnable() {
+        @Override public void run() {
+            if (!fallbackActive || fallbackWebView == null) return;
+            try {
+                fallbackWebView.evaluateJavascript(
+                        "(function(){try{var v=document.querySelector('video');" +
+                        "if(!v)return '{\"no\":1}';" +
+                        "return JSON.stringify({t:v.currentTime||0,d:v.duration||0," +
+                        "p:!!v.paused,m:!!v.muted});}catch(e){return '{}'}})()",
+                        new ValueCallback<String>() {
+                            @Override public void onReceiveValue(String raw) {
+                                try {
+                                    String s = raw;
+                                    Object parsed = new JSONTokener(raw).nextValue();
+                                    if (parsed instanceof String) s = (String) parsed;
+                                    JSONObject o = new JSONObject(s);
+                                    if (o.has("no")) return;
+                                    fbTime = o.optDouble("t", 0);
+                                    fbDuration = o.optDouble("d", 0);
+                                    fbPaused = o.optBoolean("p", true);
+                                    fbMuted = o.optBoolean("m", false);
+                                    // Autoplay may start muted; unmute as soon as
+                                    // it actually plays so the user hears sound.
+                                    if (!fbPaused && fbMuted && fallbackWebView != null) {
+                                        fallbackWebView.evaluateJavascript(
+                                                "(function(){try{var v=document.querySelector('video');"
+                                                + "if(v){v.muted=false;v.volume=1;}return '1';}catch(e){return '0';}})()",
+                                                null);
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
+                        });
+            } catch (Throwable ignored) {}
+            ui.postDelayed(this, 800);
+        }
+    };
+
+    private void toggleWebPlayback() {
+        if (fallbackWebView == null) return;
+        try {
+            fallbackWebView.evaluateJavascript(
+                    "(function(){try{var v=document.querySelector('video');if(!v)return '0';" +
+                    "v.muted=false;v.volume=1;" +
+                    "if(v.paused){var p=v.play();if(p&&p.catch){p.catch(function(){});}}else{v.pause();}" +
+                    "return '1';}catch(e){return '0';}})()", null);
+        } catch (Throwable ignored) {}
+    }
+
+    private void seekWeb(int ms) {
+        if (fallbackWebView == null) return;
+        double sec = Math.max(0, ms) / 1000.0;
+        try {
+            fallbackWebView.evaluateJavascript(
+                    "(function(){try{var v=document.querySelector('video');" +
+                    "if(v){v.currentTime=" + sec + ";}return '1';}catch(e){return '0';}})()", null);
+        } catch (Throwable ignored) {}
+    }
+
+    private void destroyWebFallback() {
+        fallbackActive = false;
+        fbTime = 0;
+        fbDuration = 0;
+        fbPaused = true;
+        fbMuted = false;
+        try { ui.removeCallbacks(webProbe); } catch (Throwable ignored) {}
+        if (fallbackWebView != null) {
+            try { fallbackWebView.loadUrl("about:blank"); } catch (Throwable ignored) {}
+            try {
+                android.view.ViewParent parent = fallbackWebView.getParent();
+                if (parent instanceof android.view.ViewGroup) {
+                    ((android.view.ViewGroup) parent).removeView(fallbackWebView);
+                }
+            } catch (Throwable ignored) {}
+            try { fallbackWebView.stopLoading(); } catch (Throwable ignored) {}
+            try { fallbackWebView.destroy(); } catch (Throwable ignored) {}
+            fallbackWebView = null;
+        }
+        try { if (surfaceView != null) surfaceView.setVisibility(View.VISIBLE); } catch (Throwable ignored) {}
+    }
 
     private long readDurationMs() {
         try {
@@ -309,7 +530,9 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
     }
 
     private void updatePlayPauseLabel() {
-        if (playPause != null) playPause.setText(MusicService.isPlaying() ? "⏸" : "▶");
+        if (playPause == null) return;
+        boolean playing = fallbackActive ? !fbPaused : MusicService.isPlaying();
+        playPause.setText(playing ? "⏸" : "▶");
     }
 
     private void send(String action) {
@@ -426,11 +649,15 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
         String t = nz(intent.getStringExtra("title"));
         int s = intent.getIntExtra("start_ms", 0);
         if (!id.isEmpty()) {
+            // New video from the YouTube tab: tear down any web fallback so the
+            // fresh video starts on the native player again.
+            destroyWebFallback();
+            errorReported = false;
             videoId = id;
             videoTitle = t;
             startMs = s;
             if (titleView != null) titleView.setText(t.isEmpty() ? "DuoCall Player" : t);
-            errorReported = false;
+            if (statusView != null) statusView.setText("Preparing…");
             openedAt = System.currentTimeMillis();
         }
     }
@@ -438,7 +665,9 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (MusicService.isPlaying() && android.os.Build.VERSION.SDK_INT >= 26) enterPip();
+        // Web fallback bhi PiP me chalta rahe (native service band ho chuki hoti hai).
+        if ((fallbackActive || MusicService.isPlaying())
+                && android.os.Build.VERSION.SDK_INT >= 26) enterPip();
     }
 
     @Override
@@ -465,6 +694,7 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
     @Override
     protected void onDestroy() {
         try { ui.removeCallbacks(poll); } catch (Throwable ignored) {}
+        try { destroyWebFallback(); } catch (Throwable ignored) {}
         try {
             if (surfaceView != null) surfaceView.getHolder().removeCallback(this);
         } catch (Throwable ignored) {}

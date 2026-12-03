@@ -86,6 +86,10 @@ public class MusicService extends Service {
     private volatile int resolveAttempt = 0;
     private volatile int retryCount = 0;
     private volatile boolean retrying = false;
+    /** True when every native stream (all clients + variants) failed; the UI
+     *  then switches to the real YouTube web player (PoToken/BotGuard solved
+     *  by the browser engine) instead of a dead "Stream blocked" screen. */
+    private volatile boolean exhausted = false;
 
     // Values readable from any thread (JS bridge calls these synchronously).
     private volatile boolean playingFlag = false;
@@ -107,6 +111,41 @@ public class MusicService extends Service {
     public static String getStatus() {
         MusicService s = sInstance;
         return s != null ? s.status : "Idle";
+    }
+
+    /**
+     * True when the native resolver + all ExoPlayer retries are used up, so the
+     * player UI should fall back to the in-app YouTube web player (hybrid mode:
+     * the browser engine solves BotGuard/PoToken that native InnerTube cannot).
+     */
+    public static boolean hasExhausted() {
+        MusicService s = sInstance;
+        return s != null && s.exhausted;
+    }
+
+    /** Video id currently loaded by the service (empty when idle). */
+    public static String getVideoId() {
+        MusicService s = sInstance;
+        return s != null ? s.videoId : "";
+    }
+
+    /**
+     * Stop the foreground service without leaving a stale "Stopped"
+     * notification behind. Called right before the web-player fallback starts
+     * so two players never run at once.
+     */
+    public static void stopForFallback() {
+        final MusicService s = sInstance;
+        if (s == null) return;
+        s.main.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    s.stop();
+                    s.stopForeground(true);
+                    s.stopSelf();
+                } catch (Throwable ignored) {}
+            }
+        });
     }
 
     /** Resolved video title, if the service has one. */
@@ -247,6 +286,7 @@ public class MusicService extends Service {
             retryCount = 0;
             resolveAttempt = 0;
             retrying = false;
+            exhausted = false;
             playSource(singleSource(directUrl));
             return;
         }
@@ -270,6 +310,7 @@ public class MusicService extends Service {
         retryCount = 0;
         resolveAttempt = 0;
         retrying = false;
+        exhausted = false;
 
         resolveAndPlay(0);
     }
@@ -306,6 +347,12 @@ public class MusicService extends Service {
                             lastError = resolved != null && resolved.error != null
                                     ? resolved.error : "No playable stream";
                             status = "Stream blocked — retry";
+                            // resolveStreams() already tried every InnerTube
+                            // client (IOS_PRODUCER, ANDROID, IOS, TVHTML5,
+                            // ANDROID_VR). If none was playable, this is the
+                            // BotGuard/PO-token wall — hand over to the web
+                            // player, which solves it in a real browser engine.
+                            exhausted = true;
                             updatePlaybackState(PlaybackState.STATE_ERROR);
                             refreshNotification();
                             return;
@@ -385,6 +432,7 @@ public class MusicService extends Service {
         } catch (Throwable t) {
             lastError = "Player start failed: " + t.getMessage();
             status = "Play failed";
+            exhausted = true;
             updatePlaybackState(PlaybackState.STATE_ERROR);
             refreshNotification();
         }
@@ -423,6 +471,7 @@ public class MusicService extends Service {
                 // A stream that actually starts playing is healthy again.
                 retryCount = 0;
                 retrying = false;
+                exhausted = false;
                 lastError = null;
                 status = "Playing";
                 updatePlaybackState(PlaybackState.STATE_PLAYING);
@@ -460,6 +509,13 @@ public class MusicService extends Service {
                 if (pos > 0) startMs = (int) Math.min(Integer.MAX_VALUE, pos);
             }
         } catch (Throwable ignored) {}
+
+        // After several full failures (all clients + adaptive/muxed/audio
+        // variants), flag the native path as exhausted. MusicPlayerActivity
+        // watches this and switches to the real YouTube web player, which
+        // solves BotGuard/PoToken that native InnerTube cannot. Playback keeps
+        // retrying to 8 in the background in case the UI is not open.
+        if (retryCount >= 6) exhausted = true;
 
         if (retryCount >= 8) {
             retrying = false;
