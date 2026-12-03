@@ -659,7 +659,30 @@ public class MusicPlayerActivity extends Activity implements SurfaceHolder.Callb
             if (titleView != null) titleView.setText(t.isEmpty() ? "DuoCall Player" : t);
             if (statusView != null) statusView.setText("Preparing…");
             openedAt = System.currentTimeMillis();
+
+            // The web fallback stops/destroys MusicService, so a fresh service
+            // instance has no video surface. Re-attach once it exists.
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (fallbackActive || surfaceView == null) return;
+                    try {
+                        MusicService.attachSurface(surfaceView.getHolder().getSurface());
+                    } catch (Throwable ignored) {}
+                }
+            }, 600);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Whenever we come back to the native player, make sure the service
+        // (which may have been recreated) has the current SurfaceView.
+        try {
+            if (!fallbackActive && surfaceView != null) {
+                MusicService.attachSurface(surfaceView.getHolder().getSurface());
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override
