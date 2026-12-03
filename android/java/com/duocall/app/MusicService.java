@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
 import android.media.AudioFocusRequest;
+import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
@@ -206,7 +207,12 @@ public class MusicService extends Service {
             } else if (ACTION_PAUSE.equals(action)) {
                 pause();
             } else if (ACTION_RESUME.equals(action)) {
-                resume();
+                if (player == null && videoId != null && !videoId.isEmpty()) {
+                    // Service kill hone par resume se playback dobara start karo
+                    resolveAndPlay(0);
+                } else {
+                    resume();
+                }
             } else if (ACTION_STOP.equals(action)) {
                 stop();
             } else if (ACTION_SEEK.equals(action)) {
@@ -541,6 +547,11 @@ public class MusicService extends Service {
                     long dur = p.getDuration();
                     positionMs = pos < 0 ? 0 : pos;
                     durationMs = (dur == C.TIME_UNSET || dur < 0) ? 0 : dur;
+                    // Notification progress bar update ke liye state refresh karo.
+                    int st = p.getPlaybackState();
+                    updatePlaybackState(st == Player.STATE_READY && playingFlag
+                            ? PlaybackState.STATE_PLAYING : st);
+                    refreshNotification();
                 } catch (Throwable ignored) {}
             }
             main.postDelayed(this, 500);
@@ -669,7 +680,20 @@ public class MusicService extends Service {
                 @Override
                 public void onStop() { main.post(new Runnable() { public void run() { stop(); } }); }
             });
+            updateMetadata();
             mediaSession.setActive(true);
+        } catch (Throwable ignored) {}
+    }
+
+    private void updateMetadata() {
+        try {
+            if (mediaSession == null) return;
+            MediaMetadata.Builder b = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist);
+            long dur = durationMs > 0 ? durationMs : C.TIME_UNSET;
+            b.putLong(MediaMetadata.METADATA_KEY_DURATION, dur);
+            mediaSession.setMetadata(b.build());
         } catch (Throwable ignored) {}
     }
 
@@ -677,10 +701,11 @@ public class MusicService extends Service {
         try {
             if (mediaSession == null) return;
             PlaybackState.Builder b = new PlaybackState.Builder()
-                    .setState(state, positionMs, 1.0f)
+                    .setState(state, positionMs, 1.0f, durationMs > 0 ? durationMs : C.TIME_UNSET)
                     .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                             | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SEEK_TO);
             mediaSession.setPlaybackState(b.build());
+            updateMetadata();
         } catch (Throwable ignored) {}
     }
 
@@ -704,6 +729,8 @@ public class MusicService extends Service {
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
+                // Notification tap se app khule:
+                .setContentIntent(contentIntent())
                 .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous,
                         "Prev", actionPi(ACTION_SEEK, 41, flags, "position_ms", 0)).build())
                 .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,
@@ -729,6 +756,17 @@ public class MusicService extends Service {
         i.putExtra("action", action);
         if (extraKey != null) i.putExtra(extraKey, extraValue);
         return PendingIntent.getService(this, requestCode, i, flags);
+    }
+
+    private PendingIntent contentIntent() {
+        int nFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) nFlags |= PendingIntent.FLAG_IMMUTABLE;
+        Intent i = new Intent(this, MusicPlayerActivity.class);
+        i.putExtra("video_id", videoId);
+        i.putExtra("title", title);
+        i.putExtra("start_ms", (int) positionMs);
+        i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(this, 100, i, nFlags);
     }
 
     @Override
