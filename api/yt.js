@@ -13,7 +13,7 @@ const INSTANCES = [
   "api.piped.yt",
 ];
 
-const ALLOWED_ORIGIN = "https://private-duocall.vercel.app";
+const { applyCors } = require("./_cors");
 
 function json(res, code, body) {
   res.statusCode = code;
@@ -51,7 +51,7 @@ async function resolveStream(videoId) {
       const data = await r.json();
       const stream = pickStream(data);
       if (stream && stream.url) {
-        return { url: stream.url, host, hasAudio: !stream.videoOnly };
+        return { url: stream.url, host, hasAudio: !stream.videoOnly, needReferer: true };
       }
     } catch (e) {
       // try next instance
@@ -90,8 +90,7 @@ async function resolveStream(videoId) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
-  res.setHeader("Vary", "Origin");
+  applyCors(req, res);
   if (req.method === "OPTIONS") {
     res.statusCode = 204;
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
@@ -115,7 +114,7 @@ module.exports = async (req, res) => {
 
     // Piped's proxy requires a Referer; Invidious' own proxy does not need it.
     const headers = { "User-Agent": "Mozilla/5.0" };
-    if (!resolved.needReferer) headers.Referer = "https://piped.video/";
+    if (resolved.needReferer) headers.Referer = "https://piped.video/";
     if (req.headers.range) headers.Range = req.headers.range;
     const up = await fetch(resolved.url, { headers, redirect: "follow" });
     if (!up.ok && up.status !== 416)

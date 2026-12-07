@@ -17,9 +17,10 @@ function json(res, code, body) {
   res.end(JSON.stringify(body));
 }
 
+const { applyCors } = require("./_cors");
+
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "https://private-duocall.vercel.app");
-  res.setHeader("Vary", "Origin");
+  applyCors(req, res);
   if (req.method === "OPTIONS") {
     res.statusCode = 204;
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -42,14 +43,19 @@ module.exports = async (req, res) => {
     if (!/^[A-Za-z0-9_-]{4,64}$/.test(deviceId))
       return json(res, 400, { ok: false, error: "invalid deviceId" });
 
-    const blob = require("@vercel/blob");
-    // PLAIN: pathname is the digits, body has the original number + deviceId.
     const data = JSON.stringify({ number: rawNumber, deviceId, ts: Date.now() });
-    await blob.put("numbers/" + digits + ".json", data, {
-      access: "private",
-      addRandomSuffix: false,
-      allowOverwrite: true,
-    });
+    const pathname = "numbers/" + digits + ".json";
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      const blob = require("@vercel/blob");
+      await blob.put(pathname, data, {
+        access: "private",
+        addRandomSuffix: false,
+        allowOverwrite: true,
+      });
+    } else {
+      const blobStore = require("./_blobStore");
+      await blobStore.put(pathname, data);
+    }
     return json(res, 200, { ok: true, digits });
   } catch (e) {
     return json(res, 500, { ok: false, error: String(e && e.message || e) });

@@ -70,18 +70,10 @@ const PIPED_INSTANCES = [
   "https://pipedapi.reallyaweso.me",
 ];
 
-const ALLOWED_ORIGINS = new Set([
-  "https://private-duocall.vercel.app",
-  "http://localhost:3000",
-  "http://127.0.0.1:3000",
-]);
+const { applyCors } = require("./_cors");
 
 function setCors(req, res) {
-  const origin = (req.headers && req.headers.origin) || "";
-  if (ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Vary", "Origin");
-  }
+  applyCors(req, res);
   res.setHeader("Cache-Control", "no-store");
 }
 

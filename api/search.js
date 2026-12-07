@@ -111,21 +111,10 @@ function mapItems(data) {
   return items;
 }
 
-// M10 fix: restrict CORS to the DuoCall origin instead of "*". The web app,
-// TV browser and APK WebView all load from the same Vercel host, so this stays
-// same-origin; localhost is allowed for local development only.
-const ALLOWED_ORIGINS = new Set([
-  "https://private-duocall.vercel.app",
-  "http://localhost:3000",
-  "http://127.0.0.1:3000",
-]);
+const { applyCors } = require("./_cors");
 
 module.exports = async (req, res) => {
-  const origin = (req.headers && req.headers.origin) || "";
-  if (ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Vary", "Origin");
-  }
+  applyCors(req, res);
   res.setHeader("Cache-Control", "no-store");
 
   const q = ((req.query && req.query.q) || "").toString().trim();

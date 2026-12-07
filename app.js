@@ -5997,6 +5997,21 @@ function setWaChip(chip) {
   renderWaChatList();
 }
 function switchWaTab(tab) {
+  if (tab === "youtube") {
+    // In Android APK, open full YouTube externally without hiding the active tab.
+    try {
+      const nt = window.DuoCallNative;
+      if (nt && "function" == typeof nt.openExternal) {
+        nt.openExternal("https://www.youtube.com");
+        return;
+      }
+    } catch (e) {}
+    // On web browsers, open the in-app Listen Together / YouTube room while keeping the current tab underneath.
+    try {
+      if (typeof openMusicRoom === "function") openMusicRoom().catch(() => {});
+    } catch (e) {}
+    return;
+  }
   waTab = tab;
   // Stale call state must not block tab switching.
   try {
@@ -6041,17 +6056,9 @@ function switchWaTab(tab) {
       renderWaCalls();
     }
   } else if (tab === "settings") {
-    // Settings opens as a full sheet; keep nav visible underneath.
+    // Settings stays on the same layer as other tabs so bottom nav remains usable.
     nav && nav.classList.remove("hidden");
     if (more) { more.classList.remove("hidden"); more.style.display = "flex"; }
-  } else if (tab === "youtube") {
-    // Open full YouTube in the system browser / app (not the APK player).
-    try {
-      const nt = window.DuoCallNative;
-      if (nt && "function" == typeof nt.openExternal) nt.openExternal("https://www.youtube.com");
-    } catch (e) {}
-    // Keep nav visible; do not switch to a tab view.
-    if (nav) nav.classList.remove("hidden");
   }
   if (tab !== "settings" && more) { more.style.display = "none"; more.classList.add("hidden"); }
   if (chatModal) { chatUnread = 0; updateChatBadge(); }
@@ -12385,8 +12392,6 @@ function setupWhatsAppUi() {
   const fwd = (id, target) => {
     const b = document.getElementById(id), t = document.getElementById(target);
     b && t && b.addEventListener("click", () => {
-      const m = document.getElementById("waMore");
-      if (m) m.style.display = "none";
       t.click();
     });
   };

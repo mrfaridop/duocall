@@ -6,7 +6,7 @@
 // The file must be shared as "Anyone with the link" (public viewer).
 // Nothing is stored — bytes are piped straight through from Google.
 
-const ALLOWED_ORIGIN = "https://private-duocall.vercel.app";
+const { applyCors } = require("./_cors");
 
 function json(res, code, body) {
   res.statusCode = code;
@@ -16,8 +16,7 @@ function json(res, code, body) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", ALLOWED_ORIGIN);
-  res.setHeader("Vary", "Origin");
+  applyCors(req, res);
   if (req.method === "OPTIONS") {
     res.statusCode = 204;
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");

@@ -1,0 +1,8 @@
+{
+  "name": "Private DuoCall",
+  "description": "Private DuoCall — WhatsApp-style direct P2P voice and video calls.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
