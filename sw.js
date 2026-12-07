@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocall-v214-bugfixes';
+const CACHE_NAME = 'duocall-v215-release';
 const CORE_ASSETS = [
   './',
   './index.html',
